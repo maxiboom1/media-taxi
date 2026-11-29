@@ -38,6 +38,8 @@ public sealed class ConfigurationTests
     [InlineData("timing", "source_scan_timeout_seconds", "0")]
     [InlineData("timing", "health_check_timeout_seconds", "301")]
     [InlineData("timing", "health_check_interval_seconds", "4")]
+    [InlineData("timing", "recovery_check_seconds", "0")]
+    [InlineData("timing", "recovery_check_seconds", "61")]
     [InlineData("timing", "stalled_source_warning_seconds", "86401")]
     [InlineData("logging", "max_files", "0")]
     [InlineData("logging", "max_mib", "101")]

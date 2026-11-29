@@ -260,7 +260,7 @@ public sealed class EnginePipelineTests
         Assert.True(File.Exists(fixture.Proxy("outage")));
         Assert.Contains(fixture.Engine.GetSystem().Errors, e => e.Contains("Cleanup is paused", StringComparison.OrdinalIgnoreCase));
         Directory.Move(finished + "-offline", finished);
-        await fixture.ScanAsync();
+        await fixture.WaitUntilAsync(() => fixture.Engine.IsReady);
         Assert.True(fixture.Engine.IsReady);
     }
 

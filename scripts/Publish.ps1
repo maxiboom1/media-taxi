@@ -44,7 +44,7 @@ New-Item -ItemType Directory -Path (Join-Path $projectRoot '.tools'),$artifactRo
 $publishLock = [IO.FileStream]::new((Join-Path $projectRoot '.tools\publish.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $stateLock = $null
 try {
-if (Get-Process MediaTaxi -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($artifactRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) }) { throw 'Stop this Media Taxi console before publishing.' }
+if (Get-Process MediaTaxi,MediaTaxi.Service -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($artifactRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) }) { throw 'Stop the Media Taxi window and Windows service before publishing.' }
 if (Test-Path -LiteralPath $current) { Assert-NoLinks $current }
 $privateIni = Join-Path $current 'media-taxi.ini'
 if (Test-Path -LiteralPath $privateIni) {
@@ -66,7 +66,10 @@ if (-not $readmeText.Contains("**$version ·") -or -not $readmeText.Contains("##
 }
 & $DotnetPath publish (Join-Path $projectRoot 'src\MediaTaxi.Desktop\MediaTaxi.Desktop.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
-foreach ($required in @('MediaTaxi.exe','MediaTaxi.Runtime.dll','System.Windows.Forms.dll','wwwroot/index.html','wwwroot/system.html','wwwroot/styles.css','wwwroot/app.js','wwwroot/system.js','wwwroot/common.js','wwwroot/shell.js','wwwroot/indicators.js','wwwroot/tooltip.js')) {
+& $DotnetPath publish (Join-Path $projectRoot 'src\MediaTaxi.Service\MediaTaxi.Service.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage
+if ($LASTEXITCODE -ne 0) { throw 'Service publish failed' }
+Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts/service') -Destination (Join-Path $stage 'service') -Recurse
+foreach ($required in @('MediaTaxi.exe','MediaTaxi.Service.exe','MediaTaxi.Runtime.dll','System.Windows.Forms.dll','service/Install-Service.ps1','service/Update-Service.ps1','service/Uninstall-Service.ps1','wwwroot/index.html','wwwroot/system.html','wwwroot/styles.css','wwwroot/app.js','wwwroot/system.js','wwwroot/common.js','wwwroot/shell.js','wwwroot/indicators.js','wwwroot/tooltip.js')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) { throw "Incomplete desktop package: missing $required" }
 }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md'),(Join-Path $projectRoot 'VERSION') -Destination $stage
@@ -88,8 +91,11 @@ if ($MediaToolsDirectory) {
     }
 }
 # Package a clean staging tree before touching the private INI or runtime state.
-$programFiles = Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($stage, $_.FullName) } | Where-Object { $_ -ne 'media-taxi.ini' }
+$programFiles = @(Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($stage, $_.FullName) } | Where-Object { $_ -ne 'media-taxi.ini' }) + @('.build-files.txt','.build-hashes.json')
 $programFiles | Set-Content -LiteralPath (Join-Path $stage '.build-files.txt') -Encoding utf8
+$hashes = [ordered]@{}
+foreach ($relative in $programFiles | Where-Object { $_ -ne '.build-hashes.json' }) { $hashes[$relative] = (Get-FileHash -LiteralPath (Join-Path $stage $relative) -Algorithm SHA256).Hash }
+$hashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage '.build-hashes.json') -Encoding utf8
 $stagedZip = Join-Path $stageRoot 'media-taxi-current.zip'
 Compress-Archive -LiteralPath $stage -DestinationPath $stagedZip -CompressionLevel Optimal
 New-Item -ItemType Directory -Path $current -Force | Out-Null

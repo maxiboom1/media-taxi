@@ -12,6 +12,11 @@ internal static class Program
         var index = Array.IndexOf(args, "--config");
         var path = Path.Combine(AppContext.BaseDirectory, "media-taxi.ini");
         string? error = null;
+        if (index < 0 && !args.Contains("--version") && !args.Contains("--validate-config"))
+        {
+            try { path = ServiceRegistration.ConfigurationPath() ?? path; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { error = ex.Message; }
+        }
         if (index >= 0)
         {
             if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal)) error = "--config requires a path.";
@@ -28,7 +33,7 @@ internal static class Program
         var feed = new ActivityFeed();
         Application.ThreadException += (_, e) => { feed.Write("GUI", e.Exception.Message, Microsoft.Extensions.Logging.LogLevel.Error, e.Exception.ToString()); MessageBox.Show(e.Exception.Message, "Media Taxi error", MessageBoxButtons.OK, MessageBoxIcon.Error); };
         using var form = new MainForm(path, feed, error);
-        form.Shown += (_, _) => instance.Listen(() => { if (!form.IsDisposed) form.BeginInvoke(form.RestoreWindow); });
+        form.Shown += (_, _) => instance.Listen(() => { if (!form.IsDisposed) form.BeginInvoke(form.RestoreWindow); }, form.PrepareUpdateAsync);
         Application.Run(form);
         return 0;
     }

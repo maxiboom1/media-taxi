@@ -1,6 +1,5 @@
 using MediaTaxi.Configuration;
 using MediaTaxi.Diagnostics;
-using MediaTaxi.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace MediaTaxi.Desktop;
@@ -9,7 +8,7 @@ internal sealed class MainForm : Form
 {
     private readonly string configPath;
     private readonly ActivityFeed activity;
-    private readonly RuntimeController runtime;
+    private readonly ServiceClient runtime;
     private readonly SettingsPanel settings;
     private readonly StatusPanel status;
     private readonly NotifyIcon tray;
@@ -45,12 +44,14 @@ internal sealed class MainForm : Form
         {
             var area = Screen.FromControl(this).WorkingArea; Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
             await settings.ReloadAsync(); timer.Start();
-            if (initialError is null) await RunOperationAsync(runtime.StartAsync);
+            if (initialError is null) runtime.Start();
             else activity.Write("Configuration", initialError, LogLevel.Error);
         };
         FormClosing += async (_, e) =>
         {
             if (allowClose) return;
+            // Signing out must never wait on settings dialogs or a service restart operation.
+            if (e.CloseReason == CloseReason.WindowsShutDown) { allowClose = true; return; }
             e.Cancel = true;
             if (e.CloseReason == CloseReason.UserClosing)
             {
@@ -59,19 +60,32 @@ internal sealed class MainForm : Form
             }
             else await ExitAsync(confirm: e.CloseReason != CloseReason.WindowsShutDown);
         };
-        FormClosed += (_, _) => { timer.Stop(); timer.Dispose(); tray.Visible = false; tray.Dispose(); menu.Dispose(); };
+        FormClosed += (_, _) => { timer.Stop(); timer.Dispose(); runtime.Dispose(); tray.Visible = false; tray.Dispose(); menu.Dispose(); };
     }
     private void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
     public void RestoreWindow() => Restore();
+    public Task<bool> PrepareUpdateAsync()
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BeginInvoke(() =>
+        {
+            if (operation || settings.IsBusy || settings.IsDirty)
+            { Restore(); activity.Write("Update", "Update blocked: save or discard unsaved settings and finish any current dialog, then run the update again.", LogLevel.Warning); completion.TrySetResult(false); return; }
+            // Reply before disposing the window/pipe. The updater also waits for this process to exit.
+            completion.TrySetResult(true); allowClose = true;
+            var closeTimer = new System.Windows.Forms.Timer { Interval = 300 };
+            closeTimer.Tick += (_, _) => { closeTimer.Stop(); closeTimer.Dispose(); Close(); }; closeTimer.Start();
+        });
+        return completion.Task;
+    }
     private void RefreshStatus()
     {
-        runtime.RefreshState();
         if (runtime.ActiveConfigurationHash is { } hash && hash != displayedHash) { displayedHash = hash; settings.Applied(hash); }
-        var view = runtime.View?.GetSystem();
+        var view = runtime.SystemStatus;
         if (runtime.ActiveOptions is { } options) status.Zone = TimeZoneInfo.FindSystemTimeZoneById(options.Web.TimeZone);
         status.RefreshEvents();
         var state = runtime.State == "Running" ? view?.ProcessingReady == true ? "Running" : "Processing paused" : runtime.State;
-        footer.RefreshStatus(state, view?.UptimeSeconds, settings.RestartRequired, operation || settings.IsBusy, settings.CanSave);
+        footer.RefreshStatus(state, runtime.Snapshot?.UptimeSeconds, settings.RestartRequired, operation || settings.IsBusy, settings.CanSave);
         tray.Text = "Media Taxi — " + state;
     }
     private async Task RunOperationAsync(Func<Task> action)
@@ -87,7 +101,7 @@ internal sealed class MainForm : Form
         if (operation || settings.IsBusy || !await settings.ResolveDraftAsync("restarting")) return;
         try { await Task.Run(() => OptionsLoader.Load(configPath)); }
         catch (Exception ex) { activity.Write("Configuration", "Restart cancelled: " + ex.Message, LogLevel.Error, ex.ToString()); MessageBox.Show(this, ex.Message, "Invalid saved settings"); return; }
-        var workers = runtime.View?.GetSystem().Workers.Values.Sum() ?? 0;
+        var workers = runtime.SystemStatus?.Workers.Values.Sum() ?? 0;
         if (MessageBox.Show(this, $"Restart using the saved INI?\n{workers} active workers will be stopped. Interrupted stages resume through normal recovery; finished destination attempts are not repeated.", "Restart Media Taxi", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         await RunOperationAsync(async () => { activity.Write("System", "Administrator requested restart."); await runtime.RestartAsync(); });
         if (runtime.State == "Running" && runtime.ActiveConfigurationHash is { } hash) settings.Applied(hash);
@@ -96,9 +110,8 @@ internal sealed class MainForm : Form
     {
         if (operation || settings.IsBusy) return;
         var draft = settings.IsDirty;
-        if (confirm && !await settings.ResolveDraftAsync("exiting and stopping ingest")) return;
-        if (confirm && !draft && MessageBox.Show(this, "Exit Media Taxi and stop ingest, proxies and the dashboard?", "Exit Media Taxi", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        await RunOperationAsync(runtime.StopAsync);
-        if (runtime.State == "Stopped") { allowClose = true; Close(); }
+        if (confirm && !await settings.ResolveDraftAsync("closing the management window")) return;
+        if (confirm && !draft && MessageBox.Show(this, "Close the management window? The Windows service, ingest and dashboard keep running.", "Exit Media Taxi", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        allowClose = true; Close();
     }
 }

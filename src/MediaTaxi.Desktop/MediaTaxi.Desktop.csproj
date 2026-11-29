@@ -8,6 +8,8 @@
     <RootNamespace>MediaTaxi.Desktop</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MediaTaxi.Windows.Tests" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.1" />
     <ProjectReference Include="../MediaTaxi/MediaTaxi.csproj" />
     <Content Include="../MediaTaxi/wwwroot/**" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

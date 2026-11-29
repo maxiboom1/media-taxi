@@ -22,17 +22,23 @@ internal sealed class SingleInstance : IDisposable
             catch (Exception ex) when (ex is IOException or TimeoutException) { MessageBox.Show("Media Taxi is already starting/running. Open it through the tray icon.", "Media Taxi"); }
         }
     }
-    public void Listen(Action show) => _ = Task.Run(async () =>
+    public void Listen(Action show, Func<Task<bool>> prepareUpdate) => _ = Task.Run(async () =>
     {
         while (!lifetime.IsCancellationRequested)
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(lifetime.Token);
-                var command = new byte[1]; if (await pipe.ReadAsync(command, lifetime.Token) == 1 && command[0] == 1) show();
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                var command = new byte[1];
+                if (await pipe.ReadAsync(command, deadline.Token) == 1)
+                {
+                    if (command[0] == 1) show();
+                    else if (command[0] == 2) { var ready = await prepareUpdate(); await pipe.WriteAsync(new byte[] { ready ? (byte)1 : (byte)0 }, lifetime.Token); }
+                }
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) { if (lifetime.IsCancellationRequested) break; }
             catch (IOException) { try { await Task.Delay(200, lifetime.Token); } catch (OperationCanceledException) { break; } }
         }
     });

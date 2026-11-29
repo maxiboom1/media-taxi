@@ -50,12 +50,17 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private readonly Dictionary<string, (IReadOnlyList<string> Paths, HashSet<string> Index)> inventoryIndexes = new();
     private Task<(FolderScan Scan, DateTimeOffset Completed)>? sourceScanTask;
     private DateTimeOffset sourceScanStarted;
+    private readonly TimeProvider healthClock;
+    private readonly ConcurrentQueue<string> invalidFolders = new();
+    private bool storageRecoveryPending = true;
+    private DateTimeOffset? storageOutage;
     private int disposed;
 
     public JobEngine(TaxiOptions options, JobStore store, IMediaService media, InventoryService inventory, ILogger<JobEngine> logger,
-        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null)
+        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null, TimeProvider? healthClock = null)
     {
         this.options = options; this.store = store; this.media = media; this.inventory = inventory; this.logger = logger;
+        this.healthClock = healthClock ?? TimeProvider.System;
         this.activity = activity; destinationNames = options.Destinations.ToDictionary(d => d.Id, d => d.Name);
         scanSources = scanOverride ?? new FolderScanner(options).Scan;
         probeFolder = folderProbeOverride ?? FolderAccess.Check;
@@ -128,25 +133,13 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (jobs.Count > 0) activity?.Write("Recovery", $"Loaded {jobs.Count} tracked sources. Reconciliation precedes resumed work; completed destination attempts are retained without resending.");
-        var watchers = new List<FileSystemWatcher>();
         using var wake = new SemaphoreSlim(0, 1);
         void Wake() { try { if (wake.CurrentCount == 0) wake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { } }
         wakeEngine = Wake;
         inventory.Changed += Wake;
-        foreach (var path in new[] { options.Folders.Watch, options.Folders.Finished, options.Folders.Failed })
-        {
-            try
-            {
-                var w = new FileSystemWatcher(path) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite };
-                w.Created += (_, e) => { if (!FolderScanner.Temporary(e.FullPath)) Wake(); };
-                w.Changed += (_, e) => { if (!FolderScanner.Temporary(e.FullPath)) Wake(); };
-                w.Deleted += (_, e) => { if (!FolderScanner.Temporary(e.FullPath)) Wake(); };
-                w.Renamed += (_, e) => { if (!FolderScanner.Temporary(e.FullPath) || !FolderScanner.Temporary(e.OldFullPath)) Wake(); };
-                w.Error += (_, _) => Wake();
-                w.EnableRaisingEvents = true; watchers.Add(w);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { logger.LogWarning("Watcher unavailable for {Path}: {Error}; scans remain active.", path, ex.Message); }
-        }
+        using var watchers = new FolderWatchers([options.Folders.Watch, options.Folders.Finished, options.Folders.Failed], Wake,
+            path => invalidFolders.Enqueue(path), message => logger.LogWarning("{Warning}", message));
+        Task? watcherRefresh = null;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -154,7 +147,9 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                 try { await ReconcileAsync(stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) { lock (gate) { scanError = ex.Message; processingReady = false; Changed(); } logger.LogError(ex, "Reconciliation failed; destructive cleanup paused."); }
-                if (await wake.WaitAsync(TimeSpan.FromSeconds(options.Timing.ReconcileSeconds), stoppingToken))
+                if (sourceSnapshotComplete && (watcherRefresh is null || watcherRefresh.IsCompleted)) watcherRefresh = Task.Run(watchers.Refresh, stoppingToken);
+                var interval = storageRecoveryPending ? Math.Min(options.Timing.ReconcileSeconds, options.Timing.RecoveryCheckSeconds) : options.Timing.ReconcileSeconds;
+                if (await wake.WaitAsync(TimeSpan.FromSeconds(interval), stoppingToken))
                     await Task.Delay(TimeSpan.FromMilliseconds(250), stoppingToken);
             }
         }
@@ -163,7 +158,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         {
             inventory.Changed -= Wake;
             await healthLifetime.CancelAsync();
-            foreach (var w in watchers) w.Dispose();
+            wakeEngine = null;
             foreach (var item in running.Values) item.Cancellation.Cancel();
             foreach (var item in proxyRunning.Values) item.Cancellation.Cancel();
             try { await Task.WhenAll(running.Values.Concat(proxyRunning.Values).Select(r => r.Task)).WaitAsync(TimeSpan.FromSeconds(12)); }
@@ -182,6 +177,12 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             error => new MediaHealth(false, "Unknown", "Unknown", [], error));
         lock (gate) mediaHealth = h;
         var scan = await ScanBoundedAsync(ct);
+        while (invalidFolders.TryDequeue(out var invalid)) InvalidateFolder(invalid);
+        foreach (var root in scan.Health)
+        {
+            if (!root.Readable) InvalidateFolder(root.Path);
+            else if (folderProbes.TryGetValue(root.Path, out var probe)) probe.ReadFailure = false;
+        }
         var outputHealth = new[] { ("Proxy", options.Folders.Proxy), ("Work", options.Folders.Work), ("State", options.Folders.State) }
             .Select(p => PollFolder(p.Item1, p.Item2)).Concat(options.Destinations.Select(d => PollFolder("Destination " + d.Name, d.Path))).ToArray();
         var sourceHealth = new[] { ("Watch", options.Folders.Watch), ("Finished", options.Folders.Finished), ("Failed", options.Folders.Failed) }
@@ -204,6 +205,12 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             ApplyInventory(snapshots, indexes, batch);
         });
         RefreshCacheMetrics();
+        var recovering = !scan.Complete || folders.Take(6).Any(f => !f.Readable || !f.Writable);
+        if (recovering && storageOutage is null)
+        { storageOutage = healthClock.GetUtcNow(); activity?.Write("Storage", "Required folder access unavailable or pending; recovery checks run every " + options.Timing.RecoveryCheckSeconds + " seconds."); }
+        if (!recovering && storageOutage is { } since)
+        { activity?.Write("Storage", $"Required folder checks restored after {(healthClock.GetUtcNow() - since).TotalSeconds:0.00} seconds; complete source scan verified."); storageOutage = null; }
+        storageRecoveryPending = recovering;
         ReportHealthChanges();
         if (DateTimeOffset.UtcNow >= nextHousekeeping)
         { store.PruneStatistics(); Volatile.Write(ref statistics, store.Statistics()); nextHousekeeping = DateTimeOffset.UtcNow.AddSeconds(60); }

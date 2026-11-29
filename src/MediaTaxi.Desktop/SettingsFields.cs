@@ -53,13 +53,33 @@ internal sealed partial class SettingsPanel
             row++;
             if (field.Help.Length > 0)
             {
-                var help = new Label { Text = field.Help, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 12) };
+                var help = new Label { Text = field.Help, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 6) };
                 var column = field.Boolean ? 0 : 1;
                 table.Controls.Add(help, column, row++); table.SetColumnSpan(help, 3 - column);
                 void WrapHelp() => help.MaximumSize = new Size(Math.Max(120, table.ClientSize.Width - (column == 0 ? 8 : labelWidth + 8)), 0);
                 table.SizeChanged += (_, _) => WrapHelp(); WrapHelp();
             }
         }
+        // A top-docked AutoSize table can retain a stale virtual height after long help
+        // text wraps during initial layout. Size to its content before enabling scrolling.
+        table.AutoSize = false;
+        var arranging = false;
+        void Fit()
+        {
+            if (arranging || table.IsDisposed || parent.IsDisposed) return;
+            arranging = true;
+            try
+            {
+                table.PerformLayout();
+                var height = table.GetPreferredSize(new Size(Math.Max(1, parent.ClientSize.Width - parent.Padding.Horizontal), 0)).Height;
+                table.Height = height;
+                if (parent is Panel panel) panel.AutoScroll = height + parent.Padding.Vertical > parent.ClientSize.Height;
+            }
+            finally { arranging = false; }
+        }
         parent.Controls.Add(table);
+        EventHandler resized = (_, _) => Fit();
+        parent.SizeChanged += resized; table.Disposed += (_, _) => parent.SizeChanged -= resized;
+        table.Layout += (_, _) => Fit(); Fit();
     }
 }

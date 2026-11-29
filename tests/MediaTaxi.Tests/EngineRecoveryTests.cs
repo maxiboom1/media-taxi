@@ -311,8 +311,8 @@ internal sealed class RecoveryFixture : IDisposable
         Options.Destinations.Add(new() { Id = "tria", Name = "TLV1", Path = Root("tria"), Host = "127.0.0.1" });
         Store = new(Options.Folders.State); inventory = new(Options, NullLogger<InventoryService>.Instance);
     }
-    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null) =>
-        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint);
+    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null) =>
+        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock);
     public JobRecord Seed(string name, SourceLocation location, JobStage stage)
     {
         var root = location == SourceLocation.Watch ? Options.Folders.Watch : location == SourceLocation.Finished ? Options.Folders.Finished : Options.Folders.Failed;

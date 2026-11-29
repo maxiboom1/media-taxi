@@ -79,6 +79,9 @@ internal sealed partial class SettingsPanel : UserControl
         if (document is not null)
         {
             var name = categories.SelectedItem?.ToString() ?? "Folders";
+            // Fill-docked destination tabs own their scrolling. Do not give the outer panel a second scrollbar.
+            editor.AutoScroll = name != "Destinations";
+            editor.AutoScrollPosition = Point.Empty;
             if (name == "Destinations") RenderDestinations();
             else RenderFields(OperatorSettings.Fields(name, catalog), editor);
         }

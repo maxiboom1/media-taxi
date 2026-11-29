@@ -1,8 +1,8 @@
 # Media Taxi
 
-**0.8.0 · Windows x64 broadcast ingest · 2026-11-29**
+**1.0.0 · Windows x64 broadcast ingest · 2026-11-29**
 
-Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. It runs as a native Windows application with Status and Settings tabs, a commented INI file and read-only web dashboards. AMP Controller, Python and Ross DLLs are not runtime dependencies.
+Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
 The original writer and the C# implementation passed offline production-fixture parity and Ross reader checks. The operator reported successful real production tests with one and two Tria servers, including a 51-clip batch. This is operator-reported acceptance of the tested native AVC-Intra100/1080p50 workflow, not an agent playout test or qualification of every normalization profile. Optional normalization still requires its own operator-controlled Tria acceptance.
 
@@ -11,7 +11,13 @@ The original writer and the C# implementation passed offline production-fixture 
 1. Use the stable development deployment at `artifacts/media-taxi-current/`, or extract the Windows ZIP into a stable local folder on the RAID/10 GbE host.
 2. Review `media-taxi.ini` beside `MediaTaxi.exe`, or edit it through Settings after launch: source/output folders, destination shares, Tria addresses and dashboard bind address. Relative paths resolve against the INI directory.
 3. Create the configured folders. Give the Windows account read/write/delete access to sources and local work/output folders, and create/write access to destination shares. Keep SQLite state local. If FFmpeg is absent from your package, put qualified `ffmpeg.exe` and `ffprobe.exe` at the configured paths.
-4. Double-click `MediaTaxi.exe`, or launch with an optional configuration path:
+4. In an **administrator PowerShell** window, install the service once. The installer prompts locally for the selected Windows account password (not a PIN), grants service-logon rights and service query/start/stop permission to that operator, and starts the automatic service:
+
+```powershell
+.\service\Install-Service.ps1
+```
+
+5. Double-click `MediaTaxi.exe`, or launch the administration client with the configuration registered for the service:
 
 ```powershell
 .\MediaTaxi.exe
@@ -19,13 +25,13 @@ The original writer and the C# implementation passed offline production-fixture 
 .\MediaTaxi.exe --config 'D:\MediaTaxi\media-taxi.ini'
 ```
 
-Open the configured dashboard, for example `http://localhost:8080/`, and inspect `/admin` before dropping a test MXF into Watch. Closing the window with X keeps ingest running in the tray. Use Exit in the window or tray menu to stop it. Configuration changes apply on an explicit restart. Repeated launch of the same INI restores its existing window; state/cache locks still prevent overlapping engines.
+Open the configured dashboard, for example `http://localhost:8080/`, and inspect `/admin` before dropping a test MXF into Watch. X hides the administration window to the tray; Exit closes the client. **The Windows service, ingest and dashboard continue when the GUI closes or the user signs out.** Configuration changes apply on an explicit service restart. Repeated launch restores the existing window; state/cache locks still prevent overlapping engines.
 
-The example INI uses local demonstration folders and documentation-only server addresses. Replace these before deployment. The dashboard has no authentication or operational commands; bind it to the intended broadcast LAN or localhost and restrict inbound access accordingly. This release does not install a Windows service or scheduled task.
+The example INI uses local demonstration folders and documentation-only server addresses. Replace these before deployment. The dashboard has no authentication or operational commands; bind it to the intended broadcast LAN or localhost and restrict inbound access accordingly. Installation is explicit; merely opening the GUI does not install or start another engine.
 
 ## Windows administration window
 
-The native .NET 10 Windows Forms window uses standard Windows controls, PerMonitorV2 DPI scaling, and two tabs. The existing browser Activity and System pages remain available on the configured LAN address. Local Settings editing adds no writable HTTP endpoint, Windows service, scheduled task or automatic launch registration.
+The native .NET 10 Windows Forms window uses standard Windows controls, PerMonitorV2 DPI scaling, and two tabs. It connects through a local-only access-controlled named pipe to `MediaTaxi.Service.exe`; the pipe provides status/activity only. No writable HTTP endpoint is added. Opening the window retrieves earlier service activity from its bounded journal and follows new events. Reconnection handles service-instance changes and reports expired live-log gaps. The GUI defaults to the INI registered for the service, reports configuration mismatch and checks registration again before Restart, including when the service is stopped.
 
 **Status** shows chronological operational events, newest at the bottom. Timestamps use the configured time zone and `dd-MM-yy HH:mm:ss`; measured operation durations use decimal seconds, for example:
 
@@ -45,17 +51,40 @@ Workers explains native processing, incoming transcoding, proxy and total/per-de
 
 Logging presents **Create log files**, **Level**, **Max files** and **Max megabytes per file**, in that order. File sizes retain their MiB semantics and the count includes the current file. Turning off file logs leaves the live Status feed available.
 
-Destinations uses one horizontal tab per configured destination, including disabled entries, with a maximum of four and at least one enabled. Tab titles follow Display name, falling back to Destination N when empty. Internal IDs are hidden, stable and automatically generated for new tabs; renaming does not change identity. **Add Destination** sits below the tabs, selects a new disabled entry, and is disabled at four. **Remove Destination** removes only its draft configuration, never media. Save and Restart apply changes.
+Destinations uses one horizontal tab per configured destination, including disabled entries, with a maximum of four and at least one enabled. Tab titles follow Display name, falling back to Destination N when empty. Internal IDs are hidden, stable and automatically generated for new tabs; renaming does not change identity. **Add Destination** sits below the tabs, selects a new disabled entry, and is disabled at four. The tab-header **×**, or **Ctrl+Delete**, confirms removal of its draft configuration only, never media. Save and Restart apply changes. Workers has compact help spacing; destination tabs own their scrolling, avoiding a redundant outer scrollbar. Actual overflow at small window sizes or high DPI remains accessible.
 
 The shared bottom bar is visible under both Status and Settings. It shows application state and runtime uptime, followed by **Restart required to apply** when saved configuration differs from the running configuration. The orange message gently alternates shades every 1.5 seconds, remaining solid when Windows menu animation is disabled or high contrast is enabled. Buttons are grouped on the right: **Save, Reload, Restart, Exit**. Unsaved edits and validation errors remain in Settings; a malformed INI exposes an Open INI recovery action there.
 
 Save validates the draft using the runtime configuration parser, preserves comments/unknown entries/relative path expressions, checks for external edits and replaces the INI atomically. Saving does **not** change running settings: the banner says **Saved — restart required**. Validation, external-edit conflicts and write failures leave the current file and runtime untouched. Reload asks before discarding a draft. Malformed INIs leave the window available with Open INI and Reload for correction; missing INIs can be created from the bundled template.
 
-Restart application resolves unsaved edits, validates the saved INI and asks for confirmation. It cancels owned work through normal shutdown, waits for workers, flushes/disposes the host and releases locks before constructing a fresh runtime. Interrupted stages follow existing source-generation/recovery rules; completed successful/failed destination attempts are never repeated. A stop that cannot finish blocks replacement and stays visibly failed. Changing folders/state does not migrate media or a ledger automatically. A failed startup keeps Settings and diagnostics available.
+Restart resolves unsaved edits, validates the saved INI and asks for confirmation. It stops/starts **the Windows service** through Service Control Manager, leaving the GUI open to reconnect. The installer grants the selected operator query/start/stop rights without permission to change the service executable/account; routine Restart needs no UAC prompt. Stop cancels owned work, flushes state and releases locks. The client waits for service/process termination before starting replacement. Interrupted stages follow existing source-generation/recovery rules; completed successful/failed destination attempts are never repeated. A stop that cannot finish blocks replacement. Changing folders/state does not migrate media or a ledger automatically. Failed configuration/runtime startup leaves the service management channel and GUI available for correction.
 
-X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit in either location stops the engine/dashboard cleanly. No new logo is included.
+X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit resolves the draft and closes only the administration client. Stop background processing explicitly through Windows Services or administrator `Stop-Service MediaTaxi`. No new logo is included.
 
 `--config PATH`, `--version` and `--validate-config` remain available. Version/validation checks exit without opening a window or starting ingest; automation should launch them with captured stdout/stderr and wait for the exit code, as the publish script does for the GUI executable.
+
+## Service installation and updates
+
+The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), and runs as the selected operator account. The installer requires elevation and that account's Windows password; it passes a credential object to Windows, never a password in process arguments, logs or the INI. Service and operator use the same selected identity. Account password changes must also be applied to the service's Log On credentials in Windows Services. Local pipe access is limited to that identity, administrators and SYSTEM; network logons are denied.
+
+EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
+
+Install once from the stable deployment directory. Updates replace files at that same location and retain service registration, account and permissions. In elevated PowerShell:
+
+```powershell
+.\service\Update-Service.ps1 -Package 'C:\Downloads\media-taxi-current.zip'
+# Optional explicit target when launched elsewhere:
+# -InstallDirectory 'C:\Broadcast\MediaTaxi' -ConfigPath 'C:\Broadcast\MediaTaxi\media-taxi.ini'
+.\service\Uninstall-Service.ps1
+```
+
+The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `%ProgramData%\MediaTaxi\UpdateBackups\MediaTaxi`. Only the latest successful rollback backup is retained outside `artifacts`. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. On failure after replacement, program files are restored; the live ledger is never rolled back, because the new runtime may have already processed media. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
+
+The service executable also supports `--status` (local management JSON), `--version`, `--validate-config`, `--config PATH` and `--service-name NAME` (default MediaTaxi; isolated tests use a separate name). Normal production operation is through SCM. Running the host directly is reserved for isolated development tests, not a second production engine. Service/GUI binaries are self-contained. Windows Event Viewer supplies host-level startup/crash diagnostics; normal activity retains the existing bounded live feed and configured file logs.
+
+### Storage recovery timing
+
+Healthy write/access checks remain every **60 seconds**, with normal source reconciliation every **10 seconds**. Previously failed checks also waited 60 seconds, so a restored source scan could remain paused behind cached failed write checks. Failed required folders now use INI-only **recovery_check_seconds = 2** (integer 1–60). Check completion wakes reconciliation; a source access failure invalidates stale successful access results. Resume requires a complete source scan and fresh required access checks. Failed watchers are recreated after recovery. One scan and one health probe per path may remain outstanding; hung Windows I/O is never multiplied. Controlled recovery targets at most 5 seconds after operations become responsive, excluding blocked OS calls and incoming-file stabilization. Source retirement still requires two complete absence scans separated by the normal reconciliation interval. Outage/recovery transitions are logged without repeating identical errors each poll.
 
 ## Processing contract
 
@@ -193,6 +222,7 @@ Proxies are **folder-only**. MP4 serving, Octopus registration, MOS messages, co
 | `media`: `allow_normalization` | Default **false**. True permits supported incompatible inputs. Target fixed to qualified native format. |
 | `media`: `threads`, `timeout_seconds` | Video threads per transcode 1..256, default **4**, exposed under Workers; applies to incoming video encodes and proxy decoding/encoding, not a total CPU cap. INI-only process timeout 10..86400 seconds, default **3600**. |
 | `timing`: `stability_seconds`, `reconcile_seconds` | 0.1..86400 seconds; defaults **10**, **10**. Deny-write protection supplements size/mtime checks. |
+| `timing`: `recovery_check_seconds` | INI-only integer **1–60** seconds, default **2**. Faster reconciliation/access retries while required folders are unavailable; healthy checks retain their normal cadence. |
 | `timing`: `inventory_poll_seconds`, `inventory_timeout_seconds`, `reconnect_seconds` | 0.1..86400 seconds; defaults **30**, **5**, **5**. |
 | `proxy`: `codec` | **h264** or `h265`; qualify H.265 in the external preview player. |
 | `proxy`: `width`, `height`, `fps` | Even width 2..3840 and height 2..2160; fps 1..50. Defaults **640×360, 50**. |
@@ -297,7 +327,7 @@ $env:MEDIATAXI_FFPROBE = 'C:\Tools\ffprobe.exe'
 dotnet test MediaTaxi.sln -c Release --no-restore
 ```
 
-For release verification use `./scripts/Test.ps1`: it discovers `.tools/media` or accepts `-MediaToolsDirectory`, requires both tools, runs real codec tests, and executes `node --experimental-vm-modules scripts/TestDashboard.mjs`. Node is a development-test dependency only, never a runtime dependency. Direct `dotnet test` skips codec cases without the environment variables. Production media is absent from Git; `MEDIATAXI_PRODUCTION_MEDIA` optionally points to local fixtures for parity qualification. Synthetic tests verify native wrapping/extraction, exact PCM/channel packing, timecode, duration/final frame, normalization, H.264/H.265 MP4s and ownership tags. Filesystem/protocol tests cover growing copies, duplicates, conflicts, source moves, all/partial/no delivery, storage outages, cancellation, locked cleanup, safe name reuse, restart, OGP framing/staleness and HTTP/SSE. A 50-file burst and simulated 500-clip day exercise the real engine, SQLite and filesystem with fake media processing; these prove orchestration correctness, not encoder/network throughput.
+For release verification use `./scripts/Test.ps1`: it discovers `.tools/media` or accepts `-MediaToolsDirectory`, requires both tools, runs real codec tests, and executes `node --experimental-vm-modules scripts/TestDashboard.mjs`. Node is a development-test dependency only, never a runtime dependency. Windows service/GUI tests exercise pipe access rules, degraded startup, bounded-client recovery, lock release and layout. The stock Windows PowerShell Pester 3.4 suite tests real update ZIPs/files/rollback with only elevation, SCM, process coordination and HTTP mocked; run it with scripts/TestServiceDeployment.ps1. Elevated installation, service-account access, SCM Restart and an operator-controlled before-login reboot still require on-machine acceptance. Direct `dotnet test` skips codec cases without the environment variables. Production media is absent from Git; `MEDIATAXI_PRODUCTION_MEDIA` optionally points to local fixtures for parity qualification. Synthetic tests verify native wrapping/extraction, exact PCM/channel packing, timecode, duration/final frame, normalization, H.264/H.265 MP4s and ownership tags. Filesystem/protocol tests cover growing copies, duplicates, conflicts, source moves, all/partial/no delivery, storage outages, cancellation, locked cleanup, safe name reuse, restart, OGP framing/staleness and HTTP/SSE. A 50-file burst and simulated 500-clip day exercise the real engine, SQLite and filesystem with fake media processing; these prove orchestration correctness, not encoder/network throughput.
 
 ```powershell
 .\scripts\Publish.ps1 -MediaToolsDirectory 'C:\Tools\QualifiedFFmpeg'
@@ -305,13 +335,22 @@ For release verification use `./scripts/Test.ps1`: it discovers `.tools/media` o
 
 Publish uses `.tools/dotnet` when present, otherwise `dotnet` from PATH. It stages a clean self-contained `win-x64` build under `.tools/publish-stage/`, then updates **`artifacts/media-taxi-current/`** in place. Its private INI and `runtime/state` remain at the same paths across iterations. Use **`state = runtime/state`**; qualified FFmpeg/ffprobe live in `tools/` beside the executable. Watch/Finished/Failed/proxy retain their configured real locations. Internal cache and state use work = runtime/work and state = runtime/state, on C: beside the stable deployment. Drain active work and cache cleanup before changing the work root; released cache paths are no longer owned and are never swept. Paths must never depend on another version's artifact folder.
 
-The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The Windows GUI package includes the .NET/Windows Desktop/ASP.NET runtimes and requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the GUI/runtime and state lock to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
+The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The Windows GUI package includes the .NET/Windows Desktop/ASP.NET runtimes and requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the GUI, service process and state/cache locks to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
 
-Media Taxi is currently in **development**. Work and test the current version; do not build version-to-version compatibility/migration machinery or launch older Taxi versions for performance baselines unless explicitly requested. Current-version restart recovery, source ownership and user data/settings remain required. Automatic version-specific backups have been removed. Handle schema changes deliberately during development without promising support for older releases.
+Media Taxi is currently in **development**. Work and test the current version; do not build version-to-version compatibility/migration machinery or launch older Taxi versions for performance baselines unless explicitly requested. Current-version restart recovery, source ownership and user data/settings remain required. Service updates retain the latest rollback backup outside artifacts, as described above; no historical runtime comparisons or migrations are provided. Handle schema changes deliberately during development without promising support for older releases.
 
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.0 — 2026-11-29
+
+- Separate the automatic Windows service from its local Status/Settings client; ingest/dashboard continue before login and after GUI exit. Local management uses an access-controlled bounded pipe; service Restart stays in the app.
+- Add explicit installation, manifest-verified update/rollback and registration-only uninstall scripts. Preserve private INI, runtime state, existing delivery outcomes and media. Updates retain service registration and account.
+- Retry required-folder recovery every two seconds while retaining normal healthy polling, fresh access verification, bounded outstanding OS calls and safe source retention. Recreate failed watchers after access returns.
+- Replace destination removal buttons with confirmed tab-header × / Ctrl+Delete; remove redundant destination scrolling and compact Workers layout while preserving overflow access.
+- Before-login/reboot and elevated SCM/account-permission acceptance require a local operator; do not infer them from isolated host tests. No automatic resend/re-sync or EditShare connection management was added.
+- Validation: 181 core/media tests and six Windows host/client/layout tests passed, plus seven update safety tests and dashboard checks. Two optional production-fixture tests were skipped. The packaged isolated host completed synthetic conversion, local delivery, proxy and cache release; GUI exit/update coordination left the host running. Deployment tests simulate SCM/elevation; real installation and before-login acceptance remain pending operator credentials/elevation.
 
 ### 0.8.0 — 2026-11-29
 

@@ -55,6 +55,7 @@ public static partial class OptionsLoader
         o.Timing.SourceScanTimeoutSeconds = Number("timing:source_scan_timeout_seconds", (int)defaults.Timing.SourceScanTimeoutSeconds, 1, 300);
         o.Timing.HealthCheckTimeoutSeconds = Number("timing:health_check_timeout_seconds", (int)defaults.Timing.HealthCheckTimeoutSeconds, 1, 300);
         o.Timing.HealthCheckIntervalSeconds = Number("timing:health_check_interval_seconds", (int)defaults.Timing.HealthCheckIntervalSeconds, 5, 3600);
+        o.Timing.RecoveryCheckSeconds = Number("timing:recovery_check_seconds", (int)defaults.Timing.RecoveryCheckSeconds, 1, 60);
         o.Timing.StalledSourceWarningSeconds = Number("timing:stalled_source_warning_seconds", (int)defaults.Timing.StalledSourceWarningSeconds, 1, 86400);
         o.Proxy.DeferWhileHiresBusy = Boolean("proxy:defer_while_hires_busy", defaults.Proxy.DeferWhileHiresBusy);
         if (c["folders:abekas"] is not null) o.Warnings.Add("folders.abekas is obsolete and ignored. Delivery clips now use the temporary work cache.");

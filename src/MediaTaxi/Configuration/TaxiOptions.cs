@@ -71,6 +71,7 @@ public sealed class TimingOptions
     public double SourceScanTimeoutSeconds { get; set; } = 30;
     public double HealthCheckTimeoutSeconds { get; set; } = 10;
     public double HealthCheckIntervalSeconds { get; set; } = 60;
+    public double RecoveryCheckSeconds { get; set; } = 2;
     public double StalledSourceWarningSeconds { get; set; } = 300;
     public double ReconnectSeconds { get; set; } = 5;
 }

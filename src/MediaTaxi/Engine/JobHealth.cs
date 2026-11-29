@@ -7,30 +7,35 @@ public sealed partial class JobEngine
 {
     private sealed class HealthProbe<T> where T : class
     {
-        public Task<(T Value, DateTimeOffset Completed)>? Task;
+        public Task<(T Value, DateTimeOffset Completed, long Generation)>? Task;
         public DateTimeOffset Started;
         public DateTimeOffset NextCheck;
         public T? Value;
+        public long Generation;
+        public bool ReadFailure;
     }
 
-    private T PollHealth<T>(HealthProbe<T> state, Func<Task<T>> action, Func<string, T> unavailable) where T : class
+    private T PollHealth<T>(HealthProbe<T> state, Func<Task<T>> action, Func<string, T> unavailable, Func<T, bool>? healthy = null) where T : class
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = healthClock.GetUtcNow();
         if (state.Task?.IsCompleted == true)
         {
             try
             {
                 var completed = state.Task.GetAwaiter().GetResult();
-                state.Value = completed.Completed - state.Started <= TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds)
-                    ? completed.Value : unavailable("Health check exceeded its configured budget.");
+                state.Value = completed.Generation == state.Generation && completed.Completed - state.Started <= TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds)
+                    ? completed.Value : unavailable("A fresh health check is required after an access failure or expired check.");
             }
             catch (Exception ex) { state.Value = unavailable(ex.Message); }
-            state.Task = null; state.NextCheck = now.AddSeconds(options.Timing.HealthCheckIntervalSeconds);
+            state.Task = null;
+            state.NextCheck = now.AddSeconds(healthy is not null && !healthy(state.Value!) ? options.Timing.RecoveryCheckSeconds : options.Timing.HealthCheckIntervalSeconds);
         }
         if (state.Task is null && now >= state.NextCheck)
         {
             state.Started = now;
-            state.Task = Task.Run(async () => (await action(), DateTimeOffset.UtcNow));
+            var generation = state.Generation;
+            state.Task = Task.Run(async () => (await action(), healthClock.GetUtcNow(), generation));
+            _ = state.Task.ContinueWith(_ => wakeEngine?.Invoke(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
         if (state.Task is not null && now - state.Started > TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds))
             return unavailable("Health check timed out; waiting for the existing check to finish.");
@@ -41,7 +46,14 @@ public sealed partial class JobEngine
     {
         if (!folderProbes.TryGetValue(path, out var state)) folderProbes[path] = state = new();
         return PollHealth(state, () => Task.FromResult(probeFolder(id, path, true)),
-            error => new FolderHealth(id, path, false, false, null, error));
+            error => new FolderHealth(id, path, false, false, null, error), h => h.Readable && h.Writable);
+    }
+
+    private void InvalidateFolder(string path)
+    {
+        if (!folderProbes.TryGetValue(path, out var state)) folderProbes[path] = state = new();
+        if (state.ReadFailure) return;
+        state.ReadFailure = true; state.Generation++; state.Value = null; state.NextCheck = healthClock.GetUtcNow();
     }
 
     private async Task<FolderScan> ScanBoundedAsync(CancellationToken ct)
