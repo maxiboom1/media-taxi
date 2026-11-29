@@ -44,7 +44,7 @@ const context = vm.createContext({ console, document, window, innerWidth: 1920, 
 });
 const modules = new Map();
 function moduleFor(name) {
-  if (!modules.has(name)) modules.set(name, new vm.SourceTextModule(fs.readFileSync(root + name, "utf8") + (name === "app.js" ? "\nexport { render, schedule };" : ""), { context, identifier: name }));
+  if (!modules.has(name)) modules.set(name, new vm.SourceTextModule(fs.readFileSync(root + name, "utf8") + (name === "app.js" ? "\nexport { render, schedule };" : name === "system.js" ? "\nexport { renderSystem };" : ""), { context, identifier: name }));
   return modules.get(name);
 }
 const app = moduleFor("app.js"); await app.link(name => moduleFor(name.slice(1))); await app.evaluate(); await new Promise(setImmediate);
@@ -76,3 +76,24 @@ for (const id of ["active-tab", "older-tab", "search", "refresh-button", "next-p
 const css = fs.readFileSync(root + "styles.css", "utf8"); assert(css.includes("height: 42px")); assert(css.includes("width: 128px; height: 30px"));
 assert(requests >= 1);
 console.log("Dashboard passed: 500 rows, four destinations, fixed indicators, independent outcomes, full hover diagnostics and footer connection errors.");
+
+const systemHtml = fs.readFileSync(root + "system.html", "utf8");
+for (const id of ["ready-badge", "diagnostic-details", "source-blockers", "cache-details", "media-ready", "media-details"]) assert(!systemHtml.includes(`id="${id}"`));
+assert(!systemHtml.includes("System status is read-only"));
+assert(systemHtml.indexOf('id="workers"') < systemHtml.indexOf('id="server-body"'));
+for (const match of systemHtml.matchAll(/id="([^"]+)"/g)) if (!nodes.has(match[1])) { const node = new Node("div"); nodes.set(match[1], node); body.append(node); }
+Object.assign(system, { version: "0.7.0", uptimeSeconds: 3660, servers: [], folders: [], workers: { native: 0, normalize: 0, proxy: 0, copy: 0 }, stages: {}, queueCount: 0, cleanupPending: [] });
+const systemPage = moduleFor("system.js"); await systemPage.link(name => moduleFor(name.slice(1))); await systemPage.evaluate(); await new Promise(setImmediate);
+assert(nodes.get("stages").textContent.includes("No active jobs"));
+assert(nodes.get("server-body").textContent.includes("No Tria destinations"));
+const health = { ...system, processingReady: false, servers: [{ name: "Studio", connected: false, ready: false, error: "OGP offline" }],
+  folders: ["Work", "State", "Watch", "Finished", "Failed", "Proxy", "Destination:Studio"].map(id => ({ id, path: "example/" + id, readable: false, writable: false, error: "Folder offline" })),
+  workers: { native: 2, normalize: 1, proxy: 0, copy: 3 }, stages: { Transcoding: 1 }, queueCount: 2, errors: ["Folder unavailable"], cleanupPending: ["Locked temporary file"] };
+systemPage.namespace.renderSystem(health);
+assert.equal(nodes.get("folder-body").children.length, 5);
+assert(!nodes.get("folder-body").textContent.includes("example/Work")); assert(!nodes.get("folder-body").textContent.includes("example/State"));
+assert(nodes.get("workers").textContent.includes("Transcode1")); assert(nodes.get("stages").textContent.includes("Transcoding1"));
+assert(nodes.get("server-body").textContent.includes("OGP offline")); assert(nodes.get("error-list").textContent.includes("Folder unavailable"));
+assert(nodes.get("cleanup-list").textContent.includes("Locked temporary file"));
+systemPage.namespace.renderSystem(system); assert.equal(nodes.get("folder-body").children.length, 0);
+console.log("System dashboard passed: simplified sections, worker-first layout, hidden internal folders, repeated updates, empty queues, OGP/folder failures and cleanup errors.");

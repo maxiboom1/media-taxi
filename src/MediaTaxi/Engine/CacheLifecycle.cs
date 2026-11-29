@@ -17,7 +17,7 @@ public sealed partial class JobEngine
             }
             var snapshot = Snapshot(job);
             if (!cache.Release(snapshot, out var error)) throw new IOException(error);
-            Update(job, () => { job.CacheState = CacheLifecycle.Released; job.CacheReservationBytes = 0; job.CacheError = null; });
+            Update(job, () => { job.CacheState = CacheLifecycle.Released; WorkCache.ForgetReleasedPaths(job); });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Update(job, () => { job.CacheState = CacheLifecycle.CleanupPending; job.CacheError = ex.Message; }); }

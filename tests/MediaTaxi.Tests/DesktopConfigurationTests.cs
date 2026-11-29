@@ -5,6 +5,55 @@ namespace MediaTaxi.Tests;
 public sealed class DesktopConfigurationTests
 {
     [Fact]
+    public void OperatorFieldsExposeOnlyTheRequestedSettingsAndBindToOriginalIniKeys()
+    {
+        var catalog = SettingsCatalog.Read(File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini")));
+        Assert.Equal(new[] { "Folders", "Workers", "Proxy", "Web", "Logging", "Destinations" }, OperatorSettings.Categories);
+        var visible = OperatorSettings.Categories.SelectMany(category => OperatorSettings.Fields(category, catalog)).ToArray();
+        Assert.DoesNotContain(visible, f => f.FullKey is "folders:work" or "folders:state" or "web:time_zone" or "logging:directory" || f.Section is "timing" or "cache");
+        Assert.All(visible, f => Assert.True(char.IsUpper(f.Label[0])));
+        var workers = OperatorSettings.Fields("Workers", catalog);
+        Assert.Equal("Transcode workers", workers.Single(f => f.FullKey == "workers:normalize").Label);
+        Assert.Contains(workers, f => f.FullKey == "media:allow_normalization" && f.Boolean);
+        Assert.Contains(workers, f => f.FullKey == "media:threads" && f.Help.Contains("not a total CPU limit"));
+        Assert.Equal(new[] { "logging:file_enabled", "logging:level", "logging:max_files", "logging:max_mib" }, OperatorSettings.Fields("Logging", catalog).Select(f => f.FullKey));
+    }
+    [Fact]
+    public void GuiEditsPreserveHiddenValuesAndDestinationIdentities()
+    {
+        using var fixture = new DesktopConfigFixture();
+        var document = new IniDocument(fixture.Path); document.Set("cache:max_gib", "77"); document.Set("media:timeout_seconds", "99");
+        document.Set("web:time_zone", "UTC"); document.Set("logging:directory", "private-logs"); document.Set("timing:stability_seconds", "17"); document.Save();
+        var ids = document.DestinationIds.ToArray();
+        document.Set("workers:normalize", "2"); document.Set("media:allow_normalization", "true"); document.Set("media:threads", "4");
+        var saved = document.Save(); var reloaded = new IniDocument(fixture.Path);
+        Assert.Equal(ids, reloaded.DestinationIds); Assert.Equal(77, saved.Cache.MaxGiB); Assert.Equal(99, saved.Media.TimeoutSeconds);
+        Assert.Equal("UTC", saved.Web.TimeZone); Assert.Equal("private-logs", reloaded.Get("logging:directory")); Assert.Equal(17, saved.Timing.StabilitySeconds);
+        Assert.Equal(2, saved.Workers.Normalize); Assert.True(saved.Media.AllowNormalization); Assert.Equal(4, saved.Media.Threads);
+    }
+    [Fact]
+    public void AddedDestinationIdsAreAutomaticStableAndLimitedIncludingDisabledTabs()
+    {
+        using var fixture = new DesktopConfigFixture(); var document = new IniDocument(fixture.Path);
+        var original = Assert.Single(document.DestinationIds); var added = new List<string>();
+        for (var i = 0; i < 3; i++) added.Add(document.AddDestination());
+        Assert.Equal(4, document.DestinationIds.Count()); Assert.All(added, id => Assert.Equal("false", document.Get("destinations:" + id + ":enabled")));
+        Assert.Throws<InvalidOperationException>(() => document.AddDestination());
+        document.Set("destinations:" + added[0] + ":name", "Studio A"); document.Save();
+        Assert.Equal(new[] { original }.Concat(added), new IniDocument(fixture.Path).DestinationIds);
+        document.RemoveDestination(added[1]); var replacement = document.AddDestination(); Assert.DoesNotContain(replacement, added);
+        document.Set("destinations:extra:enabled", "false"); Assert.Throws<InvalidDataException>(() => document.Save());
+    }
+    [Fact]
+    public void InternalFolderDefaultsResolveBesideTheIni()
+    {
+        using var fixture = new DesktopConfigFixture();
+        var text = string.Join('\n', File.ReadAllLines(fixture.Path).Where(line => !line.TrimStart().StartsWith("work =") && !line.TrimStart().StartsWith("state =")));
+        var options = OptionsLoader.LoadText(text, fixture.Path);
+        Assert.Equal(System.IO.Path.Combine(fixture.Root, "runtime", "work"), options.Folders.Work);
+        Assert.Equal(System.IO.Path.Combine(fixture.Root, "runtime", "state"), options.Folders.State);
+    }
+    [Fact]
     public void SavingDraftPreservesCommentsUnknownKeysDisabledDestinationsAndRelativePaths()
     {
         using var fixture = new DesktopConfigFixture();

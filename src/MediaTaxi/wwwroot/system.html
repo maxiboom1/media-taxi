@@ -11,7 +11,8 @@
 <body>
   <header class="site-header"><div class="brand"><h1>Media Taxi Ingest</h1></div><nav aria-label="Main navigation"><a href="/">Activity</a><a class="selected" href="/admin" aria-current="page">System</a></nav></header>
   <main class="system-main">
-    <div class="system-heading"><div><h2>System status</h2><p id="system-meta">Loading application health…</p></div><span class="badge" id="ready-badge">Checking</span></div>
+    <div class="system-heading"><div><h2>System status</h2><p id="system-meta">Loading application health…</p></div></div>
+    <section class="panel"><div class="section-heading"><h3>Workers</h3><span id="queue-count">0 queued</span></div><div class="worker-grid" id="workers"></div><div class="section-heading"><h3>Current stages</h3></div><div class="worker-grid" id="stages" role="status"></div></section>
     <section class="panel">
       <div class="section-heading"><h3>Tria connections</h3><span id="updated">Waiting for data</span></div>
       <div class="table-wrap"><table><thead><tr><th scope="col">Server</th><th scope="col">OGP socket</th><th scope="col">Inventory</th><th scope="col">Last complete inventory</th><th scope="col">Error</th></tr></thead><tbody id="server-body"></tbody></table></div>
@@ -21,17 +22,9 @@
       <div class="table-wrap"><table><thead><tr><th scope="col">Folder</th><th scope="col">Path</th><th scope="col">Read</th><th scope="col">Write</th><th scope="col">Available space</th><th scope="col">Error</th></tr></thead><tbody id="folder-body"></tbody></table></div>
     </section>
     <div class="system-grid">
-      <section class="panel"><div class="section-heading"><h3>Diagnostics</h3></div><dl class="tool-details" id="diagnostic-details"></dl></section>
-      <section class="panel"><div class="section-heading"><h3>Source blockers</h3></div><ul class="message-list" id="source-blockers"></ul></section>
-      <section class="panel"><div class="section-heading"><h3>Temporary cache</h3></div><dl class="tool-details" id="cache-details"></dl></section>
-      <section class="panel"><div class="section-heading"><h3>Media tools</h3><span class="badge" id="media-ready">Checking</span></div><dl class="tool-details" id="media-details"></dl></section>
-      <section class="panel"><div class="section-heading"><h3>Workers</h3><span id="queue-count">0 queued</span></div><div class="worker-grid" id="workers"></div><div class="section-heading"><h3>Current stages</h3></div><div class="worker-grid" id="stages" role="status"></div></section>
-    </div>
-    <div class="system-grid">
       <section class="panel"><div class="section-heading"><h3>Cleanup pending</h3></div><ul class="message-list" id="cleanup-list"></ul></section>
       <section class="panel"><div class="section-heading"><h3>Current errors</h3></div><ul class="message-list" id="error-list"></ul></section>
     </div>
-    <p class="muted">System status is read-only. Edit the local INI and restart Media Taxi to change settings.</p>
   </main>
   <footer class="status-footer"><span id="footer-message" tabindex="0" role="status">Connecting to Media Taxi…</span><div id="footer-statistics" aria-label="Last 24 hours statistics"></div></footer>
 </body>

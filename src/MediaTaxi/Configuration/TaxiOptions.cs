@@ -22,8 +22,8 @@ public sealed class FolderOptions
     public string Finished { get; set; } = "";
     public string Failed { get; set; } = "";
     public string Proxy { get; set; } = "";
-    public string Work { get; set; } = "C:/MediaTaxiCache";
-    public string State { get; set; } = "";
+    public string Work { get; set; } = "runtime/work";
+    public string State { get; set; } = "runtime/state";
 }
 public sealed class WorkerOptions
 {

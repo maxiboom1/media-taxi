@@ -44,7 +44,7 @@ public static partial class OptionsLoader
             LogLevel = Value("logging:level", defaults.LogLevel),
             FileLog = new() { Enabled = Boolean("logging:file_enabled", defaults.FileLog.Enabled), Directory = Folder("logging:directory", defaults.FileLog.Directory),
                 MaxFiles = Number("logging:max_files", defaults.FileLog.MaxFiles, 1, 20), MaxMiB = Number("logging:max_mib", defaults.FileLog.MaxMiB, 1, 100) },
-            Folders = new() { Watch = Folder("folders:watch"), Finished = Folder("folders:finished"), Failed = Folder("folders:failed"), Proxy = Folder("folders:proxy"), Work = Folder("folders:work", defaults.Folders.Work), State = Folder("folders:state") },
+            Folders = new() { Watch = Folder("folders:watch"), Finished = Folder("folders:finished"), Failed = Folder("folders:failed"), Proxy = Folder("folders:proxy"), Work = Folder("folders:work", defaults.Folders.Work), State = Folder("folders:state", defaults.Folders.State) },
             Cache = new() { MaxGiB = Gibibytes("cache:max_gib", defaults.Cache.MaxGiB), MinFreeGiB = Number("cache:min_free_gib", (int)defaults.Cache.MinFreeGiB, 0, 65536) },
             Workers = new() { Native = Number("workers:native", defaults.Workers.Native), Normalize = Number("workers:normalize", defaults.Workers.Normalize), Proxy = Number("workers:proxy", defaults.Workers.Proxy), Copy = Number("workers:copy", defaults.Workers.Copy), CopiesPerDestination = Number("workers:copies_per_destination", defaults.Workers.CopiesPerDestination) },
             Media = new() { FfmpegPath = Executable("media:ffmpeg", defaults.Media.FfmpegPath), FfprobePath = Executable("media:ffprobe", defaults.Media.FfprobePath), AllowNormalization = Boolean("media:allow_normalization", defaults.Media.AllowNormalization), Threads = Number("media:threads", defaults.Media.Threads, 1, 256), TimeoutSeconds = Number("media:timeout_seconds", defaults.Media.TimeoutSeconds, 10, 86400) },
@@ -62,7 +62,9 @@ public static partial class OptionsLoader
         catch (Exception ex) when (ex is FormatException or OverflowException) { throw new InvalidDataException("proxy:channels must be comma-separated channel indexes."); }
         if (o.Proxy.Channels.Length is < 1 or > 2 || o.Proxy.Channels.Distinct().Count() != o.Proxy.Channels.Length || o.Proxy.Channels.Any(n => n is < 1 or > 8))
             throw new InvalidDataException("proxy:channels must select one or two unique channels in 1..8.");
-        foreach (var section in c.GetSection("destinations").GetChildren())
+        var configuredDestinations = c.GetSection("destinations").GetChildren().ToArray();
+        if (configuredDestinations.Length > 4) throw new InvalidDataException("Configure at most four destinations, including disabled destinations.");
+        foreach (var section in configuredDestinations)
         {
             if (!Boolean($"destinations:{section.Key}:enabled", true)) continue;
             if (!IdPattern().IsMatch(section.Key)) throw new InvalidDataException("Destination IDs may contain letters, digits, dash and underscore only.");

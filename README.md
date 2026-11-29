@@ -1,6 +1,6 @@
 # Media Taxi
 
-**0.6.0 · Windows x64 broadcast ingest · 2026-11-29**
+**0.7.0 · Windows x64 broadcast ingest · 2026-11-29**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. It runs as a native Windows application with Status and Settings tabs, a commented INI file and read-only web dashboards. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -39,7 +39,15 @@ The startup brief describes the version/INI, native format, worker limits, norma
 
 Status offers All/Warnings/Errors filters, Auto-scroll, Copy selected, Clear view, Open log folder and Open Dashboard. Scrolling upward suspends following. Clear view only hides existing session entries; it does not delete files or job records. A virtual list and 250 ms batched updates retain at most 10,000 events or approximately 16 MiB of conservatively estimated event memory. The GUI log survives an in-window runtime restart, but starts a new session after exiting the application. Enabled rotating files retain operational events and diagnostics according to the configured log level and file limits.
 
-**Settings** groups every supported INI option into Folders, Cache, Workers, Media, Proxy, Timing, Web, Logging and Destinations. Both enabled and disabled destination sections remain editable. Destination IDs are displayed as stable identifiers; add a new ID or remove a section explicitly. Validation requires one to four enabled destinations. The native target is read-only. Fields provide the INI key, units/ranges and explanatory text; folder/executable fields include browse buttons.
+**Settings** exposes everyday controls in Folders, Workers, Proxy, Web, Logging and Destinations, using readable capitalized captions and compact right-aligned labels. Folders shows Watch, Finished, Failed and Proxy. Work/State, cache limits, media-tool paths/timeouts, timing, display time zone and log directory remain INI-only and survive GUI saves. Folder fields include browse buttons.
+
+Workers explains native processing, incoming transcoding, proxy and total/per-destination copy concurrency. **Allow incoming media transcode** enables the existing normalization policy. **Video threads per transcode** requests CPU parallelism within each FFmpeg video transcode, including proxies; worker counts control simultaneous files. Four threads is the default, not a total CPU cap, and this setting does not control native rewrap concurrency. **Start proxy only after all Hi-Res finished** defers new proxy starts while Hi-Res processing/delivery is pending; running proxies continue.
+
+Logging presents **Create log files**, **Level**, **Max files** and **Max megabytes per file**, in that order. File sizes retain their MiB semantics and the count includes the current file. Turning off file logs leaves the live Status feed available.
+
+Destinations uses one horizontal tab per configured destination, including disabled entries, with a maximum of four and at least one enabled. Tab titles follow Display name, falling back to Destination N when empty. Internal IDs are hidden, stable and automatically generated for new tabs; renaming does not change identity. **Add Destination** sits below the tabs, selects a new disabled entry, and is disabled at four. **Remove Destination** removes only its draft configuration, never media. Save and Restart apply changes.
+
+The shared bottom bar is visible under both Status and Settings. It shows application state and runtime uptime, followed by **Restart required to apply** when saved configuration differs from the running configuration. The orange message gently alternates shades every 1.5 seconds, remaining solid when Windows menu animation is disabled or high contrast is enabled. Buttons are grouped on the right: **Save, Reload, Restart, Exit**. Unsaved edits and validation errors remain in Settings; a malformed INI exposes an Open INI recovery action there.
 
 Save validates the draft using the runtime configuration parser, preserves comments/unknown entries/relative path expressions, checks for external edits and replaces the INI atomically. Saving does **not** change running settings: the banner says **Saved — restart required**. Validation, external-edit conflicts and write failures leave the current file and runtime untouched. Reload asks before discarding a draft. Malformed INIs leave the window available with Open INI and Reload for correction; missing INIs can be created from the bundled template.
 
@@ -124,7 +132,7 @@ Each box contains one visible text line with left-to-right background progress:
 
 Processing, proxy and destination outcomes are independent. A failed proxy or destination does not repaint a completed native wrap as a processing failure. Later Removed/Missing/Unknown states retain their meaning below. No resend or retry is added.
 
-Full clip errors appear in custom hover/focus tooltips, fetched from the read-only detail endpoint on demand. Long diagnostics are scrollable/selectable within the viewport; Escape dismisses them. Detailed errors retain the existing 64 KiB cap and never expand a row. The footer shows system/update problems with full messages on hover and compact 24-hour Imported, Native, Transcoded and Proxies counters. The former Live indicator only described the browser's SSE connection; connection problems now appear in the footer. System retains its health sections with the shared shell and palette, with additional counters in Diagnostics.
+Full clip errors appear in custom hover/focus tooltips, fetched from the read-only detail endpoint on demand. Long diagnostics are scrollable/selectable within the viewport; Escape dismisses them. Detailed errors retain the existing 64 KiB cap and never expand a row. The footer shows system/update problems with full messages on hover and compact 24-hour Imported, Native, Transcoded and Proxies counters. The former Live indicator only described the browser's SSE connection; connection problems now appear in the footer. System uses the shared shell and palette with the simplified health view described below.
 
 Availability is separate from historical copy outcomes:
 
@@ -139,7 +147,7 @@ Removed is expected after operators clear Tria. Manual copying can make the stat
 
 The independent OGP client ports the existing tested AMP Controller handshake, netstring framing, compressed JSON, complete `explorer.raw_clip_list` parsing, reconnect and stale-data rules. Requests are read-only inventory operations. Configure the logical inventory folder to match the destination. Existing Finished files discovered at startup are compared by name only: no rewrap, resend, overwrite or historical import statistics.
 
-`/admin` shows cache usage/reservations/quota/free space, version/uptime, processing readiness, folder/share access and free space, FFmpeg/ffprobe versions and encoder capabilities, OGP readiness/freshness/errors, queues and workers, cleanup-pending items, system errors and rolling statistics. An offline destination or OGP connection does not stop attempts to other destinations. Missing required source/local-output folders or media tools pause new processing.
+`/admin` shows version/uptime, Workers with Current stages first, then Tria connections, Folder access, Cleanup pending and Current errors. Internal Work/State folder rows and the former readiness badge, Diagnostics, Temporary cache, Media tools and Source blockers panels are hidden. The footer retains notifications and 24-hour counters. Backend readiness, tool checks, cache accounting and diagnostics remain available through `/api/system`, health endpoints and logs. An offline destination or OGP connection does not stop attempts to other destinations. Missing required source/local-output folders or media tools pause new processing.
 
 ## Read-only HTTP interfaces
 
@@ -164,16 +172,16 @@ Proxies are **folder-only**. MP4 serving, Octopus registration, MOS messages, co
 | Section / keys | Valid values, units and defaults |
 |---|---|
 | `folders`: `watch`, `finished`, `failed` | Required existing distinct source roots. Finished/Failed may be children of Watch, not ancestors of it or each other. |
-| `folders`: `proxy`, `work` | Proxy output on D:; temporary work defaults to **C:/MediaTaxiCache**. Separate roots. The obsolete `abekas` setting is ignored with a warning and is never probed for new work. |
+| `folders`: `proxy`, `work` | Proxy output on D:; INI-only temporary work defaults to **runtime/work**, beside the INI. Keep the application on local C: storage. Separate roots. The obsolete `abekas` setting is ignored with a warning and is never probed for new work. |
 | `cache`: `max_gib`, `min_free_gib` | Peak reservations **64 GiB** (0.1..86400); free disk reserve **32 GiB** (integer 0..65536). No spill to D:. |
 | `proxy`: `defer_while_hires_busy` | **true** (default) or false. Defer only new proxy starts; never suspend a running encoder. |
-| `folders`: `state` | Local SQLite and single-instance lock directory; not a network share. |
-| `destinations:ID`: `enabled`, `name`, `path`, `host`, `port`, `inventory_folder` | One to four enabled destinations. IDs: letters/digits/dash/underscore. Display name, share and Tria OGP host. Port 1..65535, default 5254; folder default `IMPORTS`. |
+| `folders`: `state` | INI-only local SQLite and single-instance lock directory; defaults to **runtime/state**, beside the INI, never a network share. |
+| `destinations:ID`: `enabled`, `name`, `path`, `host`, `port`, `inventory_folder` | At most four configured destinations including disabled entries; one to four enabled. IDs are stable internal keys, automatically generated by the GUI. Display name, share and Tria OGP host. Port 1..65535, default 5254; folder default `IMPORTS`. |
 | `workers`: `native`, `normalize`, `proxy`, `copy` | Independent limits 1..64; defaults **1, 1, 1, 4**. Proxies and destination copies do not hold native/normalization slots. |
 | `workers`: `copies_per_destination` | 1..64, default **1**; keep 1 for initial qualification. |
 | `media`: `ffmpeg`, `ffprobe` | Defaults `tools/ffmpeg.exe`, `tools/ffprobe.exe`; qualified executable paths. |
 | `media`: `allow_normalization` | Default **false**. True permits supported incompatible inputs. Target fixed to qualified native format. |
-| `media`: `threads`, `timeout_seconds` | Encoder threads 1..256, default **4**. Process timeout 10..86400 seconds, default **3600**. |
+| `media`: `threads`, `timeout_seconds` | Video threads per transcode 1..256, default **4**, exposed under Workers; applies to incoming video encodes and proxy decoding/encoding, not a total CPU cap. INI-only process timeout 10..86400 seconds, default **3600**. |
 | `timing`: `stability_seconds`, `reconcile_seconds` | 0.1..86400 seconds; defaults **10**, **10**. Deny-write protection supplements size/mtime checks. |
 | `timing`: `inventory_poll_seconds`, `inventory_timeout_seconds`, `reconnect_seconds` | 0.1..86400 seconds; defaults **30**, **5**, **5**. |
 | `proxy`: `codec` | **h264** or `h265`; qualify H.265 in the external preview player. |
@@ -202,7 +210,7 @@ The engine lock protects memory only. Database checkpoints are immutable batches
 
 FFmpeg progress records are excluded from diagnostic tails, including native binary streaming on stderr. Actual error records and other key=value messages remain. Summaries are limited to 1,024 characters, diagnostic tails to 64 KiB, with phase and exit code when available. Windows inherited-input children start suspended until the managed process handle is attached, preserving immediate-exit diagnostics. The handle allowlist, seeking and delete-sharing behavior are retained.
 
-File logging uses a bounded queue and rotation alongside the GUI operational journal; encoder progress is not logged per frame. A full queue or unavailable log directory does not stop ingest. /admin shows log errors/dropped messages, checkpoint health, scan freshness and source blockers. Keep logs local on C:, away from source/output media folders. Configuration rejects log directories overlapping source, proxy, cache or destination roots. Unknown files inside a cache job directory are retained as Cleanup pending; there is no legacy-directory sweep.
+File logging uses a bounded queue and rotation alongside the GUI operational journal; encoder progress is not logged per frame. A full queue or unavailable log directory does not stop ingest. The system API and logs retain log errors/dropped messages, checkpoint health, scan freshness and source blockers. Keep logs local on C:, away from source/output media folders. Configuration rejects log directories overlapping source, proxy, cache or destination roots. Unknown files inside a cache job directory are retained as Cleanup pending; there is no legacy-directory sweep.
 
 ## Recovery and statistics
 
@@ -285,7 +293,7 @@ For release verification use `./scripts/Test.ps1`: it discovers `.tools/media` o
 .\scripts\Publish.ps1 -MediaToolsDirectory 'C:\Tools\QualifiedFFmpeg'
 ```
 
-Publish uses `.tools/dotnet` when present, otherwise `dotnet` from PATH. It stages a clean self-contained `win-x64` build under `.tools/publish-stage/`, then updates **`artifacts/media-taxi-current/`** in place. Its private INI and `runtime/state` remain at the same paths across iterations. Use **`state = runtime/state`**; qualified FFmpeg/ffprobe live in `tools/` beside the executable. Watch/Finished/Failed/proxy and the C: cache retain their configured real locations. Paths must never depend on another version's artifact folder.
+Publish uses `.tools/dotnet` when present, otherwise `dotnet` from PATH. It stages a clean self-contained `win-x64` build under `.tools/publish-stage/`, then updates **`artifacts/media-taxi-current/`** in place. Its private INI and `runtime/state` remain at the same paths across iterations. Use **`state = runtime/state`**; qualified FFmpeg/ffprobe live in `tools/` beside the executable. Watch/Finished/Failed/proxy retain their configured real locations. Internal cache and state use work = runtime/work and state = runtime/state, on C: beside the stable deployment. Drain active work and cache cleanup before changing the work root; released cache paths are no longer owned and are never swept. Paths must never depend on another version's artifact folder.
 
 The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The Windows GUI package includes the .NET/Windows Desktop/ASP.NET runtimes and requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the GUI/runtime and state lock to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
 
@@ -294,6 +302,15 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 0.7.0 — 2026-11-29
+
+- Simplify desktop Settings into six operator categories with capitalized captions, compact labels, worker explanations, incoming-transcode enablement and video threads under Workers. Preserve hidden INI settings and comments.
+- Replace destination ID entry and stacked groups with up to four horizontal named tabs, automatic stable IDs and Add Destination below the tabs.
+- Group Save, Reload, Restart and Exit in the shared bottom bar; show runtime uptime and a gently pulsing saved-settings restart notice.
+- Put Workers/Current stages first on System, hide internal folder rows and remove technical panels/readiness badge while retaining diagnostic APIs and health checks.
+- Default internal work/state to runtime/work and runtime/state. Release obsolete cache path ownership durably so completed jobs can retire safely after a work-root change without revisiting old files or repeating delivery.
+- Validation: 157 automated tests passed; one optional production-fixture case skipped. The 500-entry Activity and simplified System dashboard checks passed. Isolated Windows GUI checks cover compact fields, automatic destination tabs/limit, saved restart notice and draft Reload. No live Tria publications or playback.
 
 ### 0.6.0 — 2026-11-29
 

@@ -5,7 +5,8 @@ namespace MediaTaxi.Configuration;
 public sealed record SettingField(string Section, string Key, string Default, string Help)
 {
     public string FullKey => Section + ":" + Key;
-    public string Label => Key.Replace('_', ' ');
+    public string? Caption { get; init; }
+    public string Label => Caption ?? char.ToUpperInvariant(Key[0]) + Key[1..].Replace('_', ' ');
     public bool Boolean => Default is "true" or "false";
     public bool Folder => Section == "folders" || Key == "directory" || Section.StartsWith("destinations:", StringComparison.Ordinal) && Key == "path";
     public bool Executable => Key is "ffmpeg" or "ffprobe";

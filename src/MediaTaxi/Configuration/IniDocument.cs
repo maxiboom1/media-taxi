@@ -47,6 +47,13 @@ public sealed partial class IniDocument
         var section = "destinations:" + id; removed.Add(section);
         foreach (var key in changes.Keys.Where(k => k.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase)).ToArray()) changes.Remove(key);
     }
+    public string AddDestination()
+    {
+        if (DestinationIds.Count() >= 4) throw new InvalidOperationException("A maximum of four destinations can be configured.");
+        var id = "destination_" + Guid.NewGuid().ToString("N");
+        foreach (var field in SettingsCatalog.Destination(id)) Set(field.FullKey, field.Key switch { "enabled" => "false", "name" => "", _ => field.Default });
+        return id;
+    }
     public string Render()
     {
         var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";

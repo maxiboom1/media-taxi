@@ -13,6 +13,21 @@ namespace MediaTaxi.Tests;
 public sealed class EngineRecoveryTests
 {
     [Fact]
+    public async Task ReleasedCacheCanChangeRootAndRetireWithoutTouchingOldPathsOrRepeatingDelivery()
+    {
+        using var fixture = new RecoveryFixture();
+        var job = fixture.Seed("completed.mxf", SourceLocation.Finished, JobStage.Done); fixture.ReserveOutputs(job);
+        var oldArtifact = job.ArtifactPath!; File.WriteAllText(oldArtifact, "unrelated file at a released path");
+        job.Wrapped = job.Archived = job.DeliveryCompleted = true; job.CacheState = CacheLifecycle.Released; job.ProxyStatus = ProxyState.Untracked;
+        job.Destinations[0].CopyStatus = CopyState.Failed; fixture.Store.Save(job);
+        fixture.Options.Folders.Work = Path.Combine(fixture.Options.Folders.Work, "..", "new-work");
+        using var engine = fixture.CreateEngine(); var restored = Assert.Single(fixture.Store.Load());
+        Assert.Null(restored.WorkPath); Assert.Null(restored.ArtifactPath); Assert.Equal(job.FirstSeenUtc, restored.FirstSeenUtc);
+        File.Delete(job.SourcePath); await fixture.PumpUntilAsync(engine, () => fixture.Store.Load().Count == 0);
+        Assert.Equal("unrelated file at a released path", File.ReadAllText(oldArtifact));
+        Assert.Equal(0, fixture.Media.PrepareCalls); Assert.False(File.Exists(Path.Combine(fixture.Options.Destinations[0].Path, "completed.clip")));
+    }
+    [Fact]
     public async Task ReleasedCacheResumesOnlyProxyWithoutReencodingOrRepeatingFailedCopy()
     {
         using var fixture = new RecoveryFixture();

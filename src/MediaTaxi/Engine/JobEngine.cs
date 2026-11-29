@@ -67,6 +67,8 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             job.WatchedSource ??= new(job.SourcePath, job.SourceSize, job.SourceWriteUtc, job.SourceCreatedUtc);
         foreach (var job in jobs.Values.Where(j => j.Managed))
         {
+            if (job.CacheState == CacheLifecycle.Released && (job.WorkPath is not null || job.ArtifactPath is not null || job.CacheReservationBytes != 0))
+            { WorkCache.ForgetReleasedPaths(job); store.Save(job); }
             job.ProcessedCheckpoint |= job.Wrapped;
             if (job.ProxyStatus == ProxyState.Working) job.ProxyStatus = ProxyState.Queued;
             if (job.DeliveryCompleted) job.HiresPhase = HiresState.Complete;

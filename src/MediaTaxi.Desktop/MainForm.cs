@@ -13,7 +13,7 @@ internal sealed class MainForm : Form
     private readonly SettingsPanel settings;
     private readonly StatusPanel status;
     private readonly NotifyIcon tray;
-    private readonly Label summary = new() { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(6), AutoEllipsis = true, AccessibleName = "Runtime status" };
+    private readonly ApplicationFooter footer;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
     private bool operation, allowClose, notified;
     private string? displayedHash;
@@ -28,12 +28,11 @@ internal sealed class MainForm : Form
         {
             var folder = runtime.ActiveOptions?.FileLog.Directory ?? Path.Combine(Path.GetDirectoryName(configPath)!, "runtime/logs"); ShellActions.Open(folder);
         });
-        settings = new(configPath, activity, RestartAsync);
+        settings = new(configPath, activity);
         var statusTab = new TabPage("Status"); statusTab.Controls.Add(status); tabs.TabPages.Add(statusTab);
         var settingsTab = new TabPage("Settings"); settingsTab.Controls.Add(settings); tabs.TabPages.Add(settingsTab);
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 32 };
-        var exit = new Button { Text = "Exit", Dock = DockStyle.Right, Width = 75, AccessibleName = "Exit Media Taxi" }; exit.Click += async (_, _) => await ExitAsync();
-        summary.Dock = DockStyle.Fill; footer.Controls.Add(summary); footer.Controls.Add(exit);
+        footer = new(async () => { if (!operation && !settings.IsBusy) await settings.SaveAsync(); },
+            async () => { if (!operation && !settings.IsBusy) await settings.RequestReloadAsync(); }, RestartAsync, () => ExitAsync());
         Controls.Add(tabs); Controls.Add(footer);
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Media Taxi", null, (_, _) => Restore());
@@ -72,20 +71,20 @@ internal sealed class MainForm : Form
         if (runtime.ActiveOptions is { } options) status.Zone = TimeZoneInfo.FindSystemTimeZoneById(options.Web.TimeZone);
         status.RefreshEvents();
         var state = runtime.State == "Running" ? view?.ProcessingReady == true ? "Running" : "Processing paused" : runtime.State;
-        summary.Text = state + (view is null ? "" : $" | Queued {view.QueueCount} | " + string.Join("  ", view.Workers.Select(w => w.Key + ": " + w.Value))) + (settings.RestartRequired ? " | Saved settings pending restart" : "") + " | X minimizes to tray";
+        footer.RefreshStatus(state, view?.UptimeSeconds, settings.RestartRequired, operation || settings.IsBusy, settings.CanSave);
         tray.Text = "Media Taxi — " + state;
     }
     private async Task RunOperationAsync(Func<Task> action)
     {
         if (operation) return;
-        operation = true;
+        operation = true; RefreshStatus();
         try { await Task.Run(action); }
         catch (Exception ex) { activity.Write("System", ex.Message, LogLevel.Error, ex.ToString()); MessageBox.Show(this, ex.Message, "Media Taxi", MessageBoxButtons.OK, MessageBoxIcon.Error); Restore(); }
         finally { operation = false; RefreshStatus(); }
     }
     private async Task RestartAsync()
     {
-        if (operation || !await settings.ResolveDraftAsync("restarting")) return;
+        if (operation || settings.IsBusy || !await settings.ResolveDraftAsync("restarting")) return;
         try { await Task.Run(() => OptionsLoader.Load(configPath)); }
         catch (Exception ex) { activity.Write("Configuration", "Restart cancelled: " + ex.Message, LogLevel.Error, ex.ToString()); MessageBox.Show(this, ex.Message, "Invalid saved settings"); return; }
         var workers = runtime.View?.GetSystem().Workers.Values.Sum() ?? 0;
@@ -95,7 +94,7 @@ internal sealed class MainForm : Form
     }
     private async Task ExitAsync(bool confirm = true)
     {
-        if (operation) return;
+        if (operation || settings.IsBusy) return;
         var draft = settings.IsDirty;
         if (confirm && !await settings.ResolveDraftAsync("exiting and stopping ingest")) return;
         if (confirm && !draft && MessageBox.Show(this, "Exit Media Taxi and stop ingest, proxies and the dashboard?", "Exit Media Taxi", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;

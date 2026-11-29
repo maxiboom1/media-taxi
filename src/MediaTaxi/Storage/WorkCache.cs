@@ -61,6 +61,8 @@ public sealed class WorkCache : IDisposable
     }
     public bool Release(JobRecord job, out string? error)
     {
+        // Released is a durable end of ownership. Never inspect an old path again.
+        if (job.CacheState == CacheLifecycle.Released) { ForgetReleasedPaths(job); error = null; return true; }
         try
         {
             // Unknown/inaccessible storage is never evidence that owned bytes were deleted.
@@ -105,10 +107,15 @@ public sealed class WorkCache : IDisposable
                     throw;
                 }
             }
-            job.CacheReservationBytes = 0; job.CacheState = CacheLifecycle.Released; job.CacheError = null; error = null; return true;
+            job.CacheState = CacheLifecycle.Released; ForgetReleasedPaths(job); error = null; return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { error = ex.Message; job.CacheState = CacheLifecycle.CleanupPending; job.CacheError = error; return false; }
+    }
+    public static void ForgetReleasedPaths(JobRecord job)
+    {
+        if (job.CacheState != CacheLifecycle.Released) throw new InvalidOperationException("Only released cache ownership can be forgotten.");
+        job.WorkPath = job.ArtifactPath = null; job.CacheReservationBytes = 0; job.CacheError = job.CacheWaitReason = null;
     }
     public void DeleteEssence(JobRecord job)
     {
