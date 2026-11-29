@@ -21,7 +21,12 @@ public sealed record JobActivity(bool Probed, bool Wrapped, bool Archived, Proxy
             if (phase == "proxy") yield return Event("Proxy", "creation started.");
             if (phase.StartsWith("delivery:", StringComparison.Ordinal)) { var id = phase[9..]; yield return Event(names.GetValueOrDefault(id, id), "copy started.", destination: id); }
         }
-        if (!Probed && j.Inspection is not null) yield return Event("Probe", j.Inspection.Native ? "matches native Tria format." : "requires normalization.", detail: j.Inspection.Summary);
+        if (!Probed && j.Inspection is not null)
+        {
+            var plan = j.Inspection.Probe?.Preparation;
+            yield return Event("Probe", j.Inspection.Native ? "matches native Tria format." : plan?.CopyVideo == true ? "video copied; audio conversion required." : "requires transcoding.", detail: j.Inspection.Summary);
+            if (plan is not null) foreach (var warning in plan.Warnings) yield return Event("Probe", warning, LogLevel.Warning);
+        }
         if (!Wrapped && j.Wrapped) yield return Event(j.Mode == "Native" ? "Native Wrapper" : "Normalizer", $"ready in cache. Completed in {Duration("wrap")} seconds.", seconds: j.Timings.GetValueOrDefault("wrap")?.Seconds);
         if (!Archived && j.Archived) yield return Event("Archive", "source moved to Finished.");
         if (Proxy != ProxyState.Ready && j.ProxyStatus == ProxyState.Ready) yield return Event("Proxy", $"ready. Completed in {Duration("proxy")} seconds.", seconds: j.Timings.GetValueOrDefault("proxy")?.Seconds);

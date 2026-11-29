@@ -23,11 +23,11 @@ public sealed partial class JobEngine
             var record = j.Destinations.FirstOrDefault(r => r.Id == d.Id);
             return new DestinationView(d.Id, d.Name, record?.CopyStatus.ToString() ?? "NotAttempted", record?.Availability.ToString() ?? "Unknown", record?.Error, record?.InventoryConfirmed ?? false, record?.CopyStatus == CopyState.Succeeded ? 100 : record?.CopyProgress);
         }).ToArray(), j.ProxyProgress, new Dictionary<string, StageTiming>(j.Timings), j.HiresPhase.Text(), j.CacheWaitReason, j.ProxyDeferralReason, j.CacheState.Text(),
-        j.WaitCode.ToString(), j.WaitReason, j.WaitSinceUtc, IsStalled(j), j.Wrapped, j.Inspection?.Probe?.Summary ?? j.MediaSummary);
+        j.WaitCode.ToString(), j.WaitReason, j.WaitSinceUtc, IsStalled(j), j.Wrapped, j.Inspection?.Probe is { } p ? p.Summary + (p.Preparation is { } plan ? "\n" + string.Join("\n", plan.Warnings) : "") : j.MediaSummary);
     public JobDetail? GetJob(string id)
     {
         lock (gate) return jobs.TryGetValue(id, out var j) && !j.Retiring
-            ? new(ToView(j), j.SourcePath, j.MoveTarget, j.ProxyEligibleUtc, j.Diagnostic, j.Destinations.Where(d => d.Error is not null).ToDictionary(d => d.Id, d => d.ErrorDetail ?? d.Error!)) : null;
+            ? new(ToView(j), j.SourcePath, j.MoveTarget, j.ProxyEligibleUtc, j.Diagnostic, j.Destinations.Where(d => d.Error is not null).ToDictionary(d => d.Id, d => d.ErrorDetail ?? d.Error!), j.Inspection?.Probe?.Preparation) : null;
     }
     public StatisticsSnapshot GetStatistics() => Volatile.Read(ref statistics);
     public SystemSnapshot GetSystem()

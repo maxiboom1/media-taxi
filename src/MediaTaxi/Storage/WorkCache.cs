@@ -29,7 +29,7 @@ public sealed class WorkCache : IDisposable
         var frames = checked((long)Math.Ceiling((job.Inspection?.Probe?.Duration ?? 1) * 50) + 2);
         // Final clip + PCM spool; normalization also holds the elementary video.
         return checked(4 * 1024 * 1024 + frames * (FlatClip.VideoStride + FlatClip.AudioStride + 960 * 8 * 4L
-            + (job.Inspection?.Native == false ? AvciValidator.FrameBytes : 0)));
+            + (job.Inspection?.Probe is { } probe ? probe.CopyVideo ? 0 : AvciValidator.FrameBytes : job.Inspection?.Native == false ? AvciValidator.FrameBytes : 0)));
     }
     public bool Reserve(JobRecord job, IEnumerable<JobRecord> jobs)
     {

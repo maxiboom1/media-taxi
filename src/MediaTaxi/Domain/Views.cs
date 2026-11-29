@@ -21,7 +21,7 @@ public sealed record SystemSnapshot(string Version, double UptimeSeconds, bool P
     string? PersistenceError = null, int PendingCheckpoints = 0, LogHealth? Logging = null);
 public sealed record CacheSnapshot(string Path, long UsageBytes, long ReservedBytes, long QuotaBytes, long FreeBytes, long MinimumFreeBytes);
 
-public sealed record JobDetail(JobView Job, string SourcePath, string? MoveTarget, DateTimeOffset? ProxyEligibleUtc, JobDiagnostic? Diagnostic, IReadOnlyDictionary<string, string>? DestinationDiagnostics = null);
+public sealed record JobDetail(JobView Job, string SourcePath, string? MoveTarget, DateTimeOffset? ProxyEligibleUtc, JobDiagnostic? Diagnostic, IReadOnlyDictionary<string, string>? DestinationDiagnostics = null, Media.PreparationPlan? Preparation = null);
 public sealed record LogHealth(bool Enabled, string Directory, string? Error, long DroppedMessages);
 
 public interface IApplicationView

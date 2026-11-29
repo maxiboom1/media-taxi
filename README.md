@@ -1,6 +1,6 @@
 # Media Taxi
 
-**0.7.0 · Windows x64 broadcast ingest · 2026-11-29**
+**0.8.0 · Windows x64 broadcast ingest · 2026-11-29**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. It runs as a native Windows application with Status and Settings tabs, a commented INI file and read-only web dashboards. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -82,7 +82,7 @@ Existing archived sources and different local artifacts are never overwritten. T
 
 ## Native format and investigation
 
-The native target is **AVC-Intra 100, 1920×1080 progressive, 50 fps, 10-bit 4:2:2**, with supported 48 kHz integer PCM audio. Native compressed video, PCM values, channel order, duration and source start timecode are preserved. Stereo occupies channels 1/2 and unused channels are silent. Ambiguous/multiple audio-stream layouts and unsupported mappings fail explicitly.
+The native target is **AVC-Intra 100, 1920×1080 progressive, 50 fps, 10-bit 4:2:2**, with supported 48 kHz integer PCM audio. Native compressed video, PCM values, channel order, duration and source start timecode are preserved. Stereo occupies channels 1/2 and unused channels are silent. Multiple mono/stereo/multichannel audio streams map in container stream order, preserving decoded channel order within each stream, up to eight total channels; excess or unknown channel counts fail explicitly.
 
 An Abekas `.clip` is not an MXF with a different extension. The qualified flat layout is:
 
@@ -97,7 +97,17 @@ The writer validates the qualified access-unit structure and fixed frame size th
 
 The independent reader supports this flat layout for validation and recovery. Sparse, externally referenced, virtual and unsupported edited/trimmed layouts are rejected. This is a qualified format implementation rather than a decoder for every Abekas variant.
 
-Optional normalization uses FFmpeg `libx264` AVC-Intra class 100 and verifies fixed access units before publication. Defaults are 1080p50, aspect-preserving scaling with padding, square pixels and 48 kHz audio. Preserve ordered channels without automatic downmixing. Unsupported HDR/color transformations and ambiguous mappings fail explicitly; supported interlaced SDR inputs are deinterlaced. Normalization is disabled by default.
+Optional normalization uses FFmpeg `libx264` AVC-Intra class 100 and verifies fixed access units before publication. Defaults are 1080p50, aspect-preserving scaling with padding, square pixels and 48 kHz audio. Preserve ordered channels without automatic downmixing. HDR/wide-gamut conversions and unknown/excess audio channel counts fail explicitly; supported interlaced SDR inputs are deinterlaced. Normalization is disabled by default.
+
+## Broader SDR ingest (0.8.0)
+
+Inspection persists a preparation plan containing the video stream/action, ordered audio streams, conversion requirements, timecode resolution and warnings. Native compatibility is separate from conversion eligibility: unusual codecs, dimensions, interlacing, sample rates or audio-stream counts do not by themselves prevent supported conversion. FFmpeg decoder failures remain explicit per-file errors. The target stays AVC-Intra 100/1080p50 with eight-channel 48 kHz AUK audio; every generated access unit and final audio/video extent is still validated.
+
+With **Allow incoming media transcode** enabled, decodable SDR inputs such as XDCAM HD422 MPEG-2 are deinterlaced at field rate, converted to 50 fps, scaled to square pixels while preserving display aspect with padding, and encoded to the qualified target. SDR matrix/primaries/transfer/range conversion produces BT.709 limited-range video; untagged HD assumes BT.709 and untagged SD assumes BT.601, with a warning. HDR/wide-gamut and ambiguous multiple-video inputs remain unsupported. Missing frame-rate metadata can use decoded timestamps for conversion when duration is bounded; a reliable duration up to 24 hours is required for cache capacity accounting.
+
+Audio streams are ordered by container index, with decoded channels within each stream kept in order. Eight mono tracks become channels 1–8; stereo/multichannel combinations use the same rule, never speaker-layout guesses, mixing, downmixing or dropping excess channels. Unused channels and absent audio are silent. Compatible 48 kHz PCM16/24 repacking stays native. Audio requiring decoding/resampling or timeline repair needs incoming transcoding enabled; qualified video can still be copied without re-encoding, using the transcode worker and Transcoded outcome. Audio conversion aligns each stream to the video origin, fills its own gaps and trims to the actual output frame count before joining. Proxy channel selection addresses the same eight logical channels and continues to read the Finished source independently of the temporary clip.
+
+Reliable timecode, including valid zero, is preserved using its actual base. Standard 29.97/59.94 drop-frame values convert to the nearest 50 fps frame. Missing metadata uses zero and appends **/ Missing TC!** after duration. Invalid, ambiguous or uninterpretable metadata uses zero and appends **/ Corrupted TC!**. Details appear in the format tooltip, job detail and once in the Status log as warnings. They do not create an import failure or alter OGP acceptance. The read-only job detail adds `preparation`; existing HTTP fields and INI keys remain. Preparation and warning data survive restart. Completed Failed jobs and successful/failed destination attempts are not automatically retried.
 
 ## Source-owned retention
 
@@ -302,6 +312,15 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 0.8.0 — 2026-11-29
+
+- Separate native compatibility from conversion eligibility; support XDCAM and other decodable SDR sources with explicit persisted preparation decisions.
+- Share ordered audio mapping across wrapping, conversion and proxies; support up to eight total channels across mono/stereo/multichannel streams, with independent timeline alignment.
+- Preserve qualified compressed video during audio-only conversion; reserve encoded-video cache space only when needed.
+- Add nonfatal Missing TC!/Corrupted TC! labels, structured warnings and standard drop-frame conversion; retain valid-zero and production MXF timecode handling.
+- Correct anamorphic framing and SDR color conversion; retain strict output validation, single destination attempts and OGP-only acceptance.
+- Qualification: the actual 31.04-second XDCAM produced 1,552 fully decodable frames, eight sample-exact PCM channels and a proxy, with the source hash unchanged. The final regression suite passed 172 cases (the already-qualified XDCAM case and an optional legacy-fixture case skipped); the actual XDCAM qualification also passed separately. No live Tria publications or playback were used.
 
 ### 0.7.0 — 2026-11-29
 

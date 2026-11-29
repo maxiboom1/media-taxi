@@ -24,9 +24,9 @@ public sealed partial class MediaService(TaxiOptions options) : IMediaService
         var audio = Path.Combine(workDirectory, "audio.wav");
         if (File.Exists(video) || File.Exists(audio)) throw new IOException("Preparation work directory already contains media");
         var videoArguments = CommonArguments();
-        videoArguments.AddRange(["-i", source, "-map", "0:v:0", "-an", "-vf", NormalizationFilter(probe),
+        videoArguments.AddRange(["-i", source, "-map", $"0:{probe.Preparation?.VideoIndex ?? 0}", "-an", "-vf", NormalizationFilter(probe),
             "-c:v", "libx264", "-pix_fmt", "yuv422p10le", "-profile:v", "high422", "-x264-params", "avcintra-class=100",
-            "-threads", options.Media.Threads.ToString(CultureInfo.InvariantCulture), "-fps_mode", "cfr", "-f", "h264", video]);
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-threads", options.Media.Threads.ToString(CultureInfo.InvariantCulture), "-r", "50", "-fps_mode", "cfr", "-f", "h264", video]);
         await runner.RunAsync(options.Media.FfmpegPath, videoArguments, options.Media.TimeoutSeconds, cancellationToken, probe.Duration, progress);
         var bytes = new FileInfo(video).Length;
         if (bytes <= 0 || bytes % AvciValidator.FrameBytes != 0)
@@ -35,19 +35,7 @@ public sealed partial class MediaService(TaxiOptions options) : IMediaService
         var firstFrame = new byte[AvciValidator.FrameBytes];
         await using (var stream = File.OpenRead(video)) await stream.ReadExactlyAsync(firstFrame, cancellationToken);
         AvciValidator.ValidateFrame(firstFrame);
-        if (probe.HasAudio)
-        {
-            var pan = "pan=8c|" + string.Join('|', Enumerable.Range(0, probe.AudioChannels).Select(i => $"c{i}=c{i}")) +
-                $",aresample=48000,apad,atrim=end_sample={frames * 960}";
-            var audioArguments = CommonArguments();
-            audioArguments.AddRange(["-i", source, "-map", "0:a:0", "-vn", "-af", pan, "-c:a", "pcm_s32le", "-rf64", "auto", audio]);
-            await runner.RunAsync(options.Media.FfmpegPath, audioArguments, options.Media.TimeoutSeconds, cancellationToken);
-            var info = PcmWave.ReadInfo(audio);
-            if (info.Samples != frames * 960)
-                throw new MediaMismatchException($"Audio/video duration mismatch: expected {frames * 960} PCM samples, got {info.Samples}; delta {info.Samples - frames * 960} samples (strict matching)");
-            await QuantizeAudioAsync(audio, info, cancellationToken);
-        }
-        else await WriteSilenceAsync(audio, frames * 960, cancellationToken);
+        await PrepareAudioAsync(source, probe, frames, audio, cancellationToken);
         progress?.Invoke(100);
         return new PreparedMedia(video, audio, frames, 8, probe.TimecodeStartFrames, false, probe.Summary);
     }
@@ -73,6 +61,10 @@ public sealed partial class MediaService(TaxiOptions options) : IMediaService
             ffprobe = two.StandardOutput.Split('\n')[0].Trim();
             var encoders = await runner.RunAsync(options.Media.FfmpegPath, ["-hide_banner", "-encoders"], 15, cancellationToken);
             var protocols = await runner.RunAsync(options.Media.FfmpegPath, ["-hide_banner", "-protocols"], 15, cancellationToken);
+            var filters = await runner.RunAsync(options.Media.FfmpegPath, ["-hide_banner", "-filters"], 15, cancellationToken);
+            var requiredFilters = new[] { "amerge", "pan", "aresample", "bwdif", "scale", "colorspace", "pad", "apad", "atrim", "anullsrc", "asetnsamples" };
+            var missingFilters = requiredFilters.Where(name => !filters.StandardOutput.Split('\n').Any(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) == name)).ToArray();
+            if (missingFilters.Length > 0) return new(false, ffmpeg, ffprobe, [], "Missing FFmpeg filters: " + string.Join(", ", missingFilters));
             if (OperatingSystem.IsWindows() && !protocols.StandardOutput.Split('\n').Any(l => l.Trim() == "handle"))
                 return new(false, ffmpeg, ffprobe, [], "FFmpeg requires the seekable Windows handle: input protocol.");
             var wanted = new List<string> { "libx264", "aac", "pcm_s32le" };
@@ -92,7 +84,7 @@ public sealed partial class MediaService(TaxiOptions options) : IMediaService
         { return new MediaHealth(false, ffmpeg, ffprobe, [], error.Message); }
     }
 
-    private static List<string> CommonArguments() => ["-hide_banner", "-nostdin", "-loglevel", "warning", "-n", "-progress", "pipe:1", "-stats_period", "0.5"];
+    private static List<string> CommonArguments() => ["-hide_banner", "-nostdin", "-xerror", "-loglevel", "warning", "-n", "-progress", "pipe:1", "-stats_period", "0.5"];
 
     private static async Task WriteSilenceAsync(string path, long samples, CancellationToken cancellationToken)
     {

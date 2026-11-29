@@ -6,62 +6,20 @@ using MediaTaxi.Configuration;
 namespace MediaTaxi.Media;
 
 public sealed record MediaProbe(double Duration, double Rate, int AudioChannels, bool Native,
-    bool HasAudio, bool Interlaced, long TimecodeStartFrames, string Summary);
+    bool HasAudio, bool Interlaced, long TimecodeStartFrames, string Summary)
+{
+    public PreparationPlan? Preparation { get; init; }
+    public bool CopyVideo => Preparation?.CopyVideo ?? Native;
+}
 
-public sealed class MediaInspector(TaxiOptions options, MediaProcessRunner runner)
+public sealed partial class MediaInspector(TaxiOptions options, MediaProcessRunner runner)
 {
     public async Task<MediaProbe> ProbeAsync(string path, CancellationToken cancellationToken)
     {
         var result = await runner.RunAsync(options.Media.FfprobePath,
             ["-v", "error", "-show_streams", "-show_format", "-of", "json", path], options.Media.TimeoutSeconds, cancellationToken);
         using var document = JsonDocument.Parse(result.StandardOutput);
-        var root = document.RootElement;
-        var streams = root.GetProperty("streams").EnumerateArray().ToArray();
-        var videos = streams.Where(x => Text(x, "codec_type") == "video" &&
-            !(x.TryGetProperty("disposition", out var d) && Number(d, "attached_pic") == 1)).ToArray();
-        var audios = streams.Where(x => Text(x, "codec_type") == "audio").ToArray();
-        if (videos.Length != 1) throw new MediaMismatchException("Exactly one non-attached video stream is required");
-        if (audios.Length > 1) throw new MediaMismatchException("Multiple audio streams require an explicit channel mapping and are unsupported");
-        var video = videos[0];
-        var transfer = Text(video, "color_transfer"); var primaries = Text(video, "color_primaries");
-        if (transfer is "smpte2084" or "arib-std-b67" || primaries == "bt2020")
-            throw new MediaMismatchException("HDR/wide-gamut input requires an explicit color conversion policy");
-        var rate = Rational(Text(video, "avg_frame_rate"));
-        if (rate <= 0) rate = Rational(Text(video, "r_frame_rate"));
-        var format = root.TryGetProperty("format", out var f) ? f : default;
-        var duration = Value(video, "duration");
-        if (duration <= 0) duration = Value(video, "duration_ts") * Rational(Text(video, "time_base"));
-        if (duration <= 0 && format.ValueKind == JsonValueKind.Object) duration = Value(format, "duration");
-        if (duration <= 0 || rate <= 0 || !double.IsFinite(duration) || duration > 24 * 3600)
-            throw new MediaMismatchException("Video duration/frame rate is missing or outside supported bounds");
-        var channels = audios.Length == 0 ? 0 : Number(audios[0], "channels");
-        if (audios.Length > 0 && channels is < 1 or > 8)
-            throw new MediaMismatchException("Audio requires 1..8 ordered channels; automatic downmix is disabled");
-        var fieldOrder = Text(video, "field_order");
-        var interlaced = fieldOrder is "tt" or "bb" or "tb" or "bt";
-        var sampleAspect = Text(video, "sample_aspect_ratio");
-        var native = Text(video, "codec_name") == "h264" && Number(video, "width") == 1920
-            && Number(video, "height") == 1080 && Math.Abs(rate - 50) < 0.0001
-            && !interlaced && Text(video, "pix_fmt") == "yuv422p10le"
-            && Text(video, "profile") == "High 4:2:2 Intra"
-            && sampleAspect is "" or "N/A" or "1:1";
-        if (audios.Length > 0)
-            native &= Text(audios[0], "codec_name") is "pcm_s16le" or "pcm_s24le"
-                && Number(audios[0], "sample_rate") == 48000;
-        if (native)
-        {
-            var packet = await runner.RunAsync(options.Media.FfprobePath,
-                ["-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "packet=size", "-of", "json", path],
-                options.Media.TimeoutSeconds, cancellationToken);
-            using var packetJson = JsonDocument.Parse(packet.StandardOutput);
-            native = packetJson.RootElement.TryGetProperty("packets", out var packets)
-                && packets.GetArrayLength() > 0 && Number(packets[0], "size") == AvciValidator.FrameBytes;
-        }
-        var timecode = Tag(format, "timecode");
-        if (string.IsNullOrWhiteSpace(timecode)) timecode = Tag(video, "timecode");
-        var start = await ReadTimecodeAsync(path, timecode, rate, cancellationToken);
-        var summary = $"{Text(format, "format_name")} / {Text(video, "codec_name")} {Text(video, "profile")} {Number(video, "width")}x{Number(video, "height")} {rate.ToString("0.###", CultureInfo.InvariantCulture)}fps / {channels}ch";
-        return new MediaProbe(duration, rate, channels, native, audios.Length > 0, interlaced, start, summary);
+        return await AnalyzeAsync(path, document.RootElement, cancellationToken);
     }
 
     private static string Tag(JsonElement element, string key) => element.ValueKind == JsonValueKind.Object
@@ -86,6 +44,8 @@ public sealed class MediaInspector(TaxiOptions options, MediaProcessRunner runne
         if (parts.Length != 4 || parts.Any(x => !int.TryParse(x, out _))) throw new MediaMismatchException("Unsupported source timecode");
         var numbers = parts.Select(int.Parse).ToArray();
         var rate = (int)Math.Round(videoRate);
+        if (numbers[0] is < 0 or > 23 || numbers[1] is < 0 or > 59 || numbers[2] is < 0 or > 59 || numbers[3] is < 0 or > 59)
+            throw new MediaMismatchException("Invalid source timecode");
         if (Path.GetExtension(path).Equals(".mxf", StringComparison.OrdinalIgnoreCase))
         {
             // SMPTE MXF TimecodeComponent UL/local tags. Bounded metadata scan; never
@@ -97,12 +57,16 @@ public sealed class MediaInspector(TaxiOptions options, MediaProcessRunner runne
             var matching = candidates.Where(x => FormatTimecode(x.Start, x.Rate) == text && !x.DropFrame).Distinct().ToArray();
             if (matching.Length != 1 && numbers.Any(x => x != 0))
                 throw new MediaMismatchException("Ambiguous or missing MXF timecode base");
-            if (matching.Length > 0) return checked((long)Math.Round(matching[0].Start * 50d / matching[0].Rate));
+            if (matching.Length > 0)
+            {
+                var actualRate = matching[0].Rate == rate && Math.Abs(videoRate - rate * 1000d / 1001) < .001 ? videoRate : matching[0].Rate;
+                return checked((long)Math.Round(matching[0].Start * 50d / actualRate));
+            }
         }
         if (numbers[0] is < 0 or > 23 || numbers[1] is < 0 or > 59 || numbers[2] is < 0 or > 59
             || rate <= 0 || numbers[3] < 0 || numbers[3] >= rate)
             throw new MediaMismatchException("Invalid source timecode");
-        return (long)Math.Round((((numbers[0] * 60 + numbers[1]) * 60 + numbers[2]) * rate + numbers[3]) * 50d / rate);
+        return (long)Math.Round((((numbers[0] * 60 + numbers[1]) * 60 + numbers[2]) * rate + numbers[3]) * 50d / videoRate);
     }
 
     private static string FormatTimecode(long frames, int rate) => rate <= 0 ? "" :

@@ -7,7 +7,7 @@ public static class StreamingClipWriter
     // One fixed AU plus bounded FileStream/OS pipe buffers, well below 8 MiB.
     public static async Task<WrappedSource> WriteAsync(string outputPath, string jobId, long timecode,
         string audioPath, Func<Func<Stream, CancellationToken, Task>, Task> produce,
-        long maximumFrames, CancellationToken ct)
+        long maximumFrames, CancellationToken ct, Func<long, CancellationToken, Task>? prepareAudio = null)
     {
         var temporary = outputPath + "." + jobId + ".partial";
         var uuid = Guid.Parse(jobId).ToString("D");
@@ -34,6 +34,7 @@ public static class StreamingClipWriter
                     }
                 });
                 if (frames == 0) throw new MediaMismatchException("No AVC-Intra video frames received.");
+                if (prepareAudio is not null) await prepareAudio(frames, ct);
                 if (!File.Exists(audioPath))
                 {
                     await using var silence = new FileStream(audioPath, FileMode.CreateNew, FileAccess.Write);
