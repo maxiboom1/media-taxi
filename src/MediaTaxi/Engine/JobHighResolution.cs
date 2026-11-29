@@ -124,7 +124,7 @@ public sealed partial class JobEngine
             if (!job.Archived) await MoveFailedAsync(job, ct);
             else Update(job, () => job.Stage = JobStage.Failed);
             ReleaseDeliveryCache(job);
-            logger.LogWarning("Job {Job}: {Error}", job.Id, ex.Message);
+            logger.LogWarning(new EventId(Diagnostics.ActivityLoggerProvider.AlreadyReported), "Job {Job}: {Error}", job.Id, ex.Message);
         }
         finally { nameLock.Release(); }
     }

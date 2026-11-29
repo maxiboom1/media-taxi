@@ -7,8 +7,13 @@ public static partial class OptionsLoader
 {
     public static TaxiOptions Load(string path)
     {
+        return LoadText(File.ReadAllText(path), path);
+    }
+    public static TaxiOptions LoadText(string text, string path)
+    {
         path = Path.GetFullPath(path);
-        var c = new ConfigurationBuilder().AddIniFile(path, optional: false, reloadOnChange: false).Build();
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+        using var c = (ConfigurationRoot)new ConfigurationBuilder().AddIniStream(stream).Build();
         string Value(string key, string fallback = "") => c[key] ?? fallback;
         int Number(string key, int fallback, int min = 1, int max = 64) =>
             int.TryParse(Value(key, fallback.ToString(CultureInfo.InvariantCulture)), out var n) && n >= min && n <= max

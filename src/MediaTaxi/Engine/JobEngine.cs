@@ -14,6 +14,8 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private readonly IMediaService media;
     private readonly InventoryService inventory;
     private readonly ILogger<JobEngine> logger;
+    private readonly Diagnostics.ActivityFeed? activity;
+    private readonly IReadOnlyDictionary<string, string> destinationNames;
     private readonly Func<FolderScan> scanSources;
     private readonly Func<string, string, bool, FolderHealth> probeFolder;
     private readonly object gate = new();
@@ -51,9 +53,10 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private int disposed;
 
     public JobEngine(TaxiOptions options, JobStore store, IMediaService media, InventoryService inventory, ILogger<JobEngine> logger,
-        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null)
+        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null)
     {
         this.options = options; this.store = store; this.media = media; this.inventory = inventory; this.logger = logger;
+        this.activity = activity; destinationNames = options.Destinations.ToDictionary(d => d.Id, d => d.Name);
         scanSources = scanOverride ?? new FolderScanner(options).Scan;
         probeFolder = folderProbeOverride ?? FolderAccess.Check;
         jobs = store.Load().ToDictionary(j => j.Id);
@@ -77,6 +80,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     public long Revision { get { lock (gate) return revision; } }
     public bool IsReady { get { lock (gate) return processingReady && checkpoints.Error is null; } }
+    public bool WorkersStopped => running.IsEmpty && proxyRunning.IsEmpty;
     private void Changed()
     {
         revision++; var previous = signal; signal = NewSignal(); previous.TrySetResult();
@@ -84,7 +88,14 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private void Update(JobRecord job, Action action, bool persist = true, string? eventKind = null)
     {
         if (!persist) { lock (gate) { action(); Changed(); } return; }
-        Mutate(batch => { action(); batch.Add(JobCheckpoint.Save(job, eventKind)); });
+        Diagnostics.ActivityEvent[] events = [];
+        Mutate(batch =>
+        {
+            var before = activity is null ? null : Diagnostics.JobActivity.Capture(job);
+            action(); batch.Add(JobCheckpoint.Save(job, eventKind));
+            if (before is not null) events = before.Changes(job, destinationNames).ToArray();
+        });
+        foreach (var item in events) activity?.Publish(item);
     }
     private void Mutate(Action<List<JobCheckpoint>> action)
     {
@@ -102,7 +113,11 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         lock (gate) return System.Text.Json.JsonSerializer.Deserialize<JobRecord>(
             System.Text.Json.JsonSerializer.Serialize(job, JobStore.JsonOptions), JobStore.JsonOptions)!;
     }
-    private void DeleteJob(JobRecord job) => Mutate(batch => { jobs.Remove(job.Id); batch.Add(JobCheckpoint.Delete(job.Id)); });
+    private void DeleteJob(JobRecord job)
+    {
+        Mutate(batch => { jobs.Remove(job.Id); batch.Add(JobCheckpoint.Delete(job.Id)); });
+        activity?.Write("Retention", $"\"{job.OriginalName}\" source removed; owned artifacts and tracking retired.");
+    }
     public async Task WaitForChangeAsync(long since, CancellationToken cancellationToken)
     {
         Task wait; lock (gate) { if (revision != since) return; wait = signal.Task; }
@@ -110,6 +125,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (jobs.Count > 0) activity?.Write("Recovery", $"Loaded {jobs.Count} tracked sources. Reconciliation precedes resumed work; completed destination attempts are retained without resending.");
         var watchers = new List<FileSystemWatcher>();
         using var wake = new SemaphoreSlim(0, 1);
         void Wake() { try { if (wake.CurrentCount == 0) wake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { } }
@@ -186,6 +202,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             ApplyInventory(snapshots, indexes, batch);
         });
         RefreshCacheMetrics();
+        ReportHealthChanges();
         if (DateTimeOffset.UtcNow >= nextHousekeeping)
         { store.PruneStatistics(); Volatile.Write(ref statistics, store.Statistics()); nextHousekeeping = DateTimeOffset.UtcNow.AddSeconds(60); }
         if (!scan.Complete) return;
@@ -267,6 +284,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                 j.WaitCode = SourceWaitCode.Stability; j.WaitReason = "Waiting for stable source size/mtime"; j.WaitSinceUtc = j.FirstSeenUtc;
             }
             jobs[j.Id] = j; batch.Add(JobCheckpoint.Save(j));
+            if (j.Managed) activity?.Publish(new(DateTimeOffset.UtcNow, LogLevel.Information, "Watch", $"\"{j.OriginalName}\" detected.", j.Id, j.OriginalName));
         }
     }
     private static bool SameSourceGeneration(JobRecord job, SourceFile file) =>
@@ -315,11 +333,15 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                         if (!d.SeenOnline) { d.SeenOnline = true; changed = true; }
                         if (!d.InventoryConfirmed && d.CopyStatus == CopyState.Succeeded &&
                             (d.PublishedUtc is null || s.LastInventoryUtc >= d.PublishedUtc))
-                        { d.InventoryConfirmed = true; changed = true; }
+                        { d.InventoryConfirmed = true; changed = true; activity?.Write(dest.Name + " / OGP", $"\"{j.OriginalName}\" presence confirmed."); }
                     }
                     else next = d.SeenOnline ? Availability.Removed : Availability.Missing;
                 }
-                if (next != d.Availability) { d.Availability = next; changed = true; }
+                if (next != d.Availability)
+                {
+                    if (next == Availability.Removed) activity?.Write(dest.Name + " / OGP", $"\"{j.OriginalName}\" removed from server inventory.");
+                    d.Availability = next; changed = true;
+                }
             }
             if (changed) batch.Add(JobCheckpoint.Save(j));
         }

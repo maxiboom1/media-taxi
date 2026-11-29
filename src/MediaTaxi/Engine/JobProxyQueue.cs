@@ -103,7 +103,7 @@ public sealed partial class JobEngine
         {
             SetJobError(job, ex);
             Update(job, () => { job.ProxyStatus = ProxyState.Failed; job.ProxyProgress = null; job.Error = DiagnosticText.Summary("Proxy failed: " + ex.Message); }, eventKind: "processingFailure");
-            logger.LogWarning("Proxy for job {Job}: {Error}", job.Id, ex.Message);
+            logger.LogWarning(new EventId(Diagnostics.ActivityLoggerProvider.AlreadyReported), "Proxy for job {Job}: {Error}", job.Id, ex.Message);
         }
         Update(job, () => { job.Stage = JobStage.Done; job.ProxyDeferralReason = null; });
     }

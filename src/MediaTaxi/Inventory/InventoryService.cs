@@ -7,18 +7,21 @@ public sealed class InventoryService : BackgroundService
 {
     private readonly TaxiOptions options;
     private readonly ILogger<InventoryService> logger;
+    private readonly Diagnostics.ActivityFeed? activity;
     private readonly object sync = new();
     private readonly Dictionary<string, InventorySnapshot> snapshots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> activityReported = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> refreshRequests = new(StringComparer.OrdinalIgnoreCase);
     public event Action? Changed;
 
     public void RequestRefresh(string id) { lock (sync) if (snapshots.ContainsKey(id)) refreshRequests.Add(id); }
     private bool TakeRefresh(string id) { lock (sync) return refreshRequests.Remove(id); }
 
-    public InventoryService(TaxiOptions options, ILogger<InventoryService> logger)
+    public InventoryService(TaxiOptions options, ILogger<InventoryService> logger, Diagnostics.ActivityFeed? activity = null)
     {
         this.options = options;
         this.logger = logger;
+        this.activity = activity;
         foreach (var destination in options.Destinations)
             snapshots[destination.Id] = new(destination.Id, destination.Name, false, false, null, null, Array.Empty<string>());
     }
@@ -64,6 +67,14 @@ public sealed class InventoryService : BackgroundService
         lock (sync)
         {
             var previous = snapshots[id];
+            // A fresh reconnect attempt can temporarily clear Error while still disconnected.
+            // Keep that polling detail out of the operational log until readiness/error actually changes.
+            var report = $"{connected}|{ready}|{error}";
+            if ((error is not null || connected || previous.Connected || previous.Ready) && activityReported.GetValueOrDefault(id) != report)
+            {
+                activityReported[id] = report;
+                activity?.Write(previous.Name + " / OGP", ready ? "Connected; complete inventory ready." : error ?? (connected ? "Connected; awaiting inventory." : "Disconnected."), error is null || error == "Inventory monitoring stopped." ? LogLevel.Information : LogLevel.Warning);
+            }
             snapshots[id] = previous with
             {
                 Connected = connected,

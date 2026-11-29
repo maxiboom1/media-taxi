@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <AssemblyName>MediaTaxi</AssemblyName>
+    <OutputType>Library</OutputType>
+    <AssemblyName>MediaTaxi.Runtime</AssemblyName>
     <RootNamespace>MediaTaxi</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

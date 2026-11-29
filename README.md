@@ -1,29 +1,53 @@
 # Media Taxi
 
-**0.5.1 · Windows x64 broadcast ingest · 2026-11-28**
+**0.6.0 · Windows x64 broadcast ingest · 2026-11-29**
 
-Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. It runs as a console application with a commented INI file and read-only web dashboards. AMP Controller, Python and Ross DLLs are not runtime dependencies.
+Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. It runs as a native Windows application with Status and Settings tabs, a commented INI file and read-only web dashboards. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
 The original writer and the C# implementation passed offline production-fixture parity and Ross reader checks. The operator reported successful real production tests with one and two Tria servers, including a 51-clip batch. This is operator-reported acceptance of the tested native AVC-Intra100/1080p50 workflow, not an agent playout test or qualification of every normalization profile. Optional normalization still requires its own operator-controlled Tria acceptance.
 
 ## Quick start
 
 1. Use the stable development deployment at `artifacts/media-taxi-current/`, or extract the Windows ZIP into a stable local folder on the RAID/10 GbE host.
-2. Edit `media-taxi.ini` beside `MediaTaxi.exe`: source/output folders, destination shares, Tria addresses and dashboard bind address. Relative paths resolve against the INI directory.
-3. Create the configured folders. Give the console account read/write/delete access to sources and local work/output folders, and create/write access to destination shares. Keep SQLite state local. If FFmpeg is absent from your package, put qualified `ffmpeg.exe` and `ffprobe.exe` at the configured paths.
-4. Validate configuration and start:
+2. Review `media-taxi.ini` beside `MediaTaxi.exe`, or edit it through Settings after launch: source/output folders, destination shares, Tria addresses and dashboard bind address. Relative paths resolve against the INI directory.
+3. Create the configured folders. Give the Windows account read/write/delete access to sources and local work/output folders, and create/write access to destination shares. Keep SQLite state local. If FFmpeg is absent from your package, put qualified `ffmpeg.exe` and `ffprobe.exe` at the configured paths.
+4. Double-click `MediaTaxi.exe`, or launch with an optional configuration path:
 
 ```powershell
-.\MediaTaxi.exe --version
-.\MediaTaxi.exe --validate-config
 .\MediaTaxi.exe
 # Alternative configuration location:
 .\MediaTaxi.exe --config 'D:\MediaTaxi\media-taxi.ini'
 ```
 
-Open the configured dashboard, for example `http://localhost:8080/`, and inspect `/admin` before dropping a test MXF into Watch. Stop with Ctrl+C. Configuration changes apply on restart. One process may use a given state directory and cache root at a time.
+Open the configured dashboard, for example `http://localhost:8080/`, and inspect `/admin` before dropping a test MXF into Watch. Closing the window with X keeps ingest running in the tray. Use Exit in the window or tray menu to stop it. Configuration changes apply on an explicit restart. Repeated launch of the same INI restores its existing window; state/cache locks still prevent overlapping engines.
 
 The example INI uses local demonstration folders and documentation-only server addresses. Replace these before deployment. The dashboard has no authentication or operational commands; bind it to the intended broadcast LAN or localhost and restrict inbound access accordingly. This release does not install a Windows service or scheduled task.
+
+## Windows administration window
+
+The native .NET 10 Windows Forms window uses standard Windows controls, PerMonitorV2 DPI scaling, and two tabs. The existing browser Activity and System pages remain available on the configured LAN address. Local Settings editing adds no writable HTTP endpoint, Windows service, scheduled task or automatic launch registration.
+
+**Status** shows chronological operational events, newest at the bottom. Timestamps use the configured time zone and `dd-MM-yy HH:mm:ss`; measured operation durations use decimal seconds, for example:
+
+```text
+29-11-26 19:38:14 ==> [Probe] "BIBI-COVER-VO.MXF" matches native Tria format.
+29-11-26 19:38:27 ==> [Native Wrapper] "BIBI-COVER-VO.MXF" ready in cache. Completed in 13.02 seconds.
+29-11-26 19:38:35 ==> [TLV1] "BIBI-COVER-VO.MXF" copied. Completed in 8.06 seconds.
+```
+
+The startup brief describes the version/INI, native format, worker limits, normalization policy, destinations/OGP addresses, folders, cache, proxy and dashboard settings. Events cover discovery, probing, wrapping/normalization, archival, copying, independent OGP confirmation, proxies, cleanup, recovery, availability, errors, saves, restarts and shutdown. Red errors expose bounded full details in the selectable detail pane; warnings are amber. The normal GUI feed always includes operational transitions and errors, independent of diagnostic file verbosity. No per-frame progress spam or repeated unchanged reconnect error is added.
+
+Status offers All/Warnings/Errors filters, Auto-scroll, Copy selected, Clear view, Open log folder and Open Dashboard. Scrolling upward suspends following. Clear view only hides existing session entries; it does not delete files or job records. A virtual list and 250 ms batched updates retain at most 10,000 events or approximately 16 MiB of conservatively estimated event memory. The GUI log survives an in-window runtime restart, but starts a new session after exiting the application. Enabled rotating files retain operational events and diagnostics according to the configured log level and file limits.
+
+**Settings** groups every supported INI option into Folders, Cache, Workers, Media, Proxy, Timing, Web, Logging and Destinations. Both enabled and disabled destination sections remain editable. Destination IDs are displayed as stable identifiers; add a new ID or remove a section explicitly. Validation requires one to four enabled destinations. The native target is read-only. Fields provide the INI key, units/ranges and explanatory text; folder/executable fields include browse buttons.
+
+Save validates the draft using the runtime configuration parser, preserves comments/unknown entries/relative path expressions, checks for external edits and replaces the INI atomically. Saving does **not** change running settings: the banner says **Saved — restart required**. Validation, external-edit conflicts and write failures leave the current file and runtime untouched. Reload asks before discarding a draft. Malformed INIs leave the window available with Open INI and Reload for correction; missing INIs can be created from the bundled template.
+
+Restart application resolves unsaved edits, validates the saved INI and asks for confirmation. It cancels owned work through normal shutdown, waits for workers, flushes/disposes the host and releases locks before constructing a fresh runtime. Interrupted stages follow existing source-generation/recovery rules; completed successful/failed destination attempts are never repeated. A stop that cannot finish blocks replacement and stays visibly failed. Changing folders/state does not migrate media or a ledger automatically. A failed startup keeps Settings and diagnostics available.
+
+X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit in either location stops the engine/dashboard cleanly. No new logo is included.
+
+`--config PATH`, `--version` and `--validate-config` remain available. Version/validation checks exit without opening a window or starting ingest; automation should launch them with captured stdout/stderr and wait for the exit code, as the publish script does for the GUI executable.
 
 ## Processing contract
 
@@ -135,7 +159,7 @@ Proxies are **folder-only**. MP4 serving, Octopus registration, MOS messages, co
 
 ## Configuration reference
 
-`media-taxi.example.ini` is the complete commented template. Copy to `media-taxi.ini`; use `--config PATH` for another location. All relative paths resolve against the INI directory. Booleans are `true`/`false`. Local output roots must not overlap one another, destinations or source roots.
+`media-taxi.example.ini` is the complete commented template. Copy to `media-taxi.ini`; use `--config PATH` for another location. All relative paths resolve against the INI directory. Save through Settings or edit the INI, then explicitly restart to apply. Booleans are `true`/`false`. Local output roots must not overlap one another, destinations or source roots.
 
 | Section / keys | Valid values, units and defaults |
 |---|---|
@@ -161,10 +185,10 @@ Proxies are **folder-only**. MP4 serving, Octopus registration, MOS messages, co
 | `timing`: `source_scan_timeout_seconds`, `health_check_timeout_seconds` | Integer 1..300 seconds; defaults **30**, **10**. Results are judged by actual completion time, not when polled. One outstanding OS operation per component. |
 | `timing`: `health_check_interval_seconds` | Integer 5..3600 seconds; default **60**. Write/delete probes run at startup and this interval, separate from read-only source enumeration. |
 | `timing`: `stalled_source_warning_seconds` | Integer 1..86400 seconds; default **300**. Warning only: no quarantine deadline, timed proxy override or resend. |
-| `logging`: `level` | Trace, Debug, **Information**, Warning, Error, Critical or None; applies to console and file output. |
+| `logging`: `level` | Trace, Debug, **Information**, Warning, Error, Critical or None; controls diagnostic file output; the GUI operational feed always includes transitions and errors. |
 | `logging`: `file_enabled`, `directory`, `max_files`, `max_mib` | **true**, **runtime/logs**, **5** files (1..20), **10 MiB** per file (1..100). Relative to INI. Bounded asynchronous local logs; no external alerts. |
 
-`--validate-config` checks syntax, ranges and folder relationships, not credentials or live access. `/admin` provides live checks. UNC shares use the console account's credentials; mapped drives depend on its session.
+`--validate-config` checks syntax, ranges and folder relationships, not credentials or live access. `/admin` provides live checks. UNC shares use the Windows account's credentials; mapped drives depend on its session.
 
 ## Source waits, diagnostics and durability
 
@@ -178,7 +202,7 @@ The engine lock protects memory only. Database checkpoints are immutable batches
 
 FFmpeg progress records are excluded from diagnostic tails, including native binary streaming on stderr. Actual error records and other key=value messages remain. Summaries are limited to 1,024 characters, diagnostic tails to 64 KiB, with phase and exit code when available. Windows inherited-input children start suspended until the managed process handle is attached, preserving immediate-exit diagnostics. The handle allowlist, seeking and delete-sharing behavior are retained.
 
-File logging uses a bounded queue and rotation alongside console output; encoder progress is not logged per frame. A full queue or unavailable log directory does not stop ingest. /admin shows log errors/dropped messages, checkpoint health, scan freshness and source blockers. Keep logs local on C:, away from source/output media folders. Configuration rejects log directories overlapping source, proxy, cache or destination roots. Unknown files inside a cache job directory are retained as Cleanup pending; there is no legacy-directory sweep.
+File logging uses a bounded queue and rotation alongside the GUI operational journal; encoder progress is not logged per frame. A full queue or unavailable log directory does not stop ingest. /admin shows log errors/dropped messages, checkpoint health, scan freshness and source blockers. Keep logs local on C:, away from source/output media folders. Configuration rejects log directories overlapping source, proxy, cache or destination roots. Unknown files inside a cache job directory are retained as Cleanup pending; there is no legacy-directory sweep.
 
 ## Recovery and statistics
 
@@ -231,10 +255,12 @@ Only uniquely owned remote `.partial` scratch files were created and removed. No
 
 ## Build, tests and packaging
 
-Stack: .NET 10 Generic Host, ASP.NET Core/Kestrel, Microsoft.Data.Sqlite, external FFmpeg/ffprobe, plain HTML/CSS/JavaScript and SSE. Responsibilities are isolated:
+Stack: .NET 10 Windows Forms desktop entry point and reusable runtime library, Generic Host, ASP.NET Core/Kestrel, Microsoft.Data.Sqlite, external FFmpeg/ffprobe, plain HTML/CSS/JavaScript and SSE. Responsibilities are isolated:
 
 | Source directory | Responsibility |
 |---|---|
+| `src/MediaTaxi.Desktop` | Native window, settings controls, tray/activation and local administration |
+| `Hosting`, `Diagnostics` | Shared runtime lifecycle, bounded operational journal and file logging |
 | `Configuration`, `Domain` | INI validation, job state and read-only view contracts |
 | `Storage` | SQLite, complete source snapshots and verified file operations |
 | `Media` | Bounded child processes, probing, normalization, writer/reader and proxies |
@@ -261,13 +287,21 @@ For release verification use `./scripts/Test.ps1`: it discovers `.tools/media` o
 
 Publish uses `.tools/dotnet` when present, otherwise `dotnet` from PATH. It stages a clean self-contained `win-x64` build under `.tools/publish-stage/`, then updates **`artifacts/media-taxi-current/`** in place. Its private INI and `runtime/state` remain at the same paths across iterations. Use **`state = runtime/state`**; qualified FFmpeg/ffprobe live in `tools/` beside the executable. Watch/Finished/Failed/proxy and the C: cache retain their configured real locations. Paths must never depend on another version's artifact folder.
 
-The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The console requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the console/state lock to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
+The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The Windows GUI package includes the .NET/Windows Desktop/ASP.NET runtimes and requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the GUI/runtime and state lock to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
 
 Media Taxi is currently in **development**. Work and test the current version; do not build version-to-version compatibility/migration machinery or launch older Taxi versions for performance baselines unless explicitly requested. Current-version restart recovery, source ownership and user data/settings remain required. Automatic version-specific backups have been removed. Handle schema changes deliberately during development without promising support for older releases.
 
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 0.6.0 — 2026-11-29
+
+- Replace the console entry point with an independent native Windows Forms window, Status/Settings tabs, tray hiding/restoration, explicit Exit and same-INI activation without a second engine. Keep the web dashboards read-only and retain the existing ingest architecture.
+- Add bounded structured operational events with filenames, destination names, real phase durations, error details and startup configuration summaries. Batch virtual-list updates and coalesce repeated reconnect diagnostics; keep diagnostic log rotation/levels.
+- Add grouped INI editing, disabled destinations, contextual help and path browsing. Validate before atomic save, retain comments/relative paths and unknown keys, reject external edits and clearly distinguish saved settings from active runtime settings.
+- Serialize explicit runtime restart/shutdown, require worker termination before replacement and retain completed delivery outcomes. No automatic resend, resync or hot reload is introduced.
+- Validate 152 automated cases (one optional production-fixture case skipped), the 500-entry dashboard and native GUI operation with an isolated synthetic native MXF and invalid input. Verify save/restart, tray/repeated launch, readable stage timings, errors, resizing and unchanged completed destination content. No live Tria publications or playback were used.
 
 ### 0.5.1 — 2026-11-28
 

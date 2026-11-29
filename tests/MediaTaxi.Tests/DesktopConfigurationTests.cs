@@ -1,0 +1,74 @@
+using MediaTaxi.Configuration;
+
+namespace MediaTaxi.Tests;
+
+public sealed class DesktopConfigurationTests
+{
+    [Fact]
+    public void SavingDraftPreservesCommentsUnknownKeysDisabledDestinationsAndRelativePaths()
+    {
+        using var fixture = new DesktopConfigFixture();
+        File.AppendAllText(fixture.Path, "\n; operator note\n[custom]\nkeep = untouched\n[destinations:spare]\nenabled = false\nname = Spare\n");
+        var document = new IniDocument(fixture.Path); document.Set("workers:native", "2"); document.Set("folders:state", "relative-state");
+        var options = document.Save(); var text = File.ReadAllText(fixture.Path);
+        Assert.Contains("; operator note", text); Assert.Contains("keep = untouched", text); Assert.Contains("state = relative-state", text);
+        Assert.Contains("spare", document.DestinationIds); Assert.Single(options.Destinations); Assert.Equal("false", document.Get("destinations:spare:enabled"));
+        document.RemoveDestination("spare"); Assert.DoesNotContain("spare", document.DestinationIds);
+        document.Set("destinations:spare:enabled", "false"); Assert.Contains("spare", document.DestinationIds);
+        Assert.Equal(System.IO.Path.Combine(fixture.Root, "relative-state"), options.Folders.State); Assert.Equal(2, options.Workers.Native); Assert.False(document.IsDirty);
+    }
+    [Fact]
+    public void ValidationAndExternalEditFailuresNeverOverwriteTheIni()
+    {
+        using var fixture = new DesktopConfigFixture(); var original = File.ReadAllText(fixture.Path);
+        var invalid = new IniDocument(fixture.Path); invalid.Set("proxy:width", "641"); Assert.Throws<InvalidDataException>(() => invalid.Save()); Assert.Equal(original, File.ReadAllText(fixture.Path));
+        var edited = new IniDocument(fixture.Path); edited.Set("workers:native", "3"); File.AppendAllText(fixture.Path, "\n; external edit\n");
+        Assert.Throws<IOException>(() => edited.Save()); Assert.EndsWith("; external edit\n", File.ReadAllText(fixture.Path)); Assert.True(edited.IsDirty);
+    }
+    [Fact]
+    public void AWriteFailureRetainsOriginalAndRemovesOnlyItsOwnTemporaryFile()
+    {
+        using var fixture = new DesktopConfigFixture(); var original = File.ReadAllText(fixture.Path);
+        var document = new IniDocument(fixture.Path); document.Set("workers:native", "3");
+        using (var locked = new FileStream(fixture.Path, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.ThrowsAny<IOException>(() => document.Save());
+        Assert.Equal(original, File.ReadAllText(fixture.Path)); Assert.Empty(Directory.GetFiles(fixture.Root, "*.tmp"));
+    }
+    [Fact]
+    public void CatalogCoversEveryTemplateSettingAndDestinationFields()
+    {
+        var template = File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini"));
+        var fields = SettingsCatalog.Read(template); Assert.True(fields.Count > 50);
+        Assert.Equal(fields.Count, fields.Select(f => f.FullKey).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(9, fields.Select(f => f.Section.Split(':')[0]).Distinct().Count());
+        foreach (var field in SettingsCatalog.Destination("spare")) Assert.Contains(fields, f => f.Section.StartsWith("destinations:", StringComparison.Ordinal) && f.Key == field.Key);
+    }
+    [Fact]
+    public void NewIniCanBeCreatedFromTemplateWithoutOverwritingAnExternalReplacement()
+    {
+        using var fixture = new DesktopConfigFixture(); var text = File.ReadAllText(fixture.Path); File.Delete(fixture.Path);
+        var document = new IniDocument(fixture.Path, text); document.Save(); Assert.True(File.Exists(fixture.Path));
+        var draft = new IniDocument(fixture.Path); draft.Set("workers:native", "4"); File.Delete(fixture.Path);
+        Assert.Throws<IOException>(() => draft.Save()); Assert.False(File.Exists(fixture.Path));
+    }
+}
+
+internal sealed class DesktopConfigFixture : IDisposable
+{
+    private readonly TemporaryFolder temporary = new();
+    public string Root => temporary.Path;
+    public string Path { get; }
+    public DesktopConfigFixture()
+    {
+        Path = System.IO.Path.Combine(Root, "taxi.ini");
+        File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini"), Path);
+        var draft = new IniDocument(Path);
+        foreach (var name in new[] { "watch", "finished", "failed", "proxy", "work", "state", "target" }) Directory.CreateDirectory(System.IO.Path.Combine(Root, name));
+        foreach (var name in new[] { "watch", "finished", "failed", "proxy", "work", "state" }) draft.Set("folders:" + name, name);
+        foreach (var id in draft.DestinationIds.ToArray()) draft.RemoveDestination(id);
+        foreach (var field in SettingsCatalog.Destination("test")) draft.Set(field.FullKey, field.Default);
+        draft.Set("destinations:test:path", "target"); draft.Set("destinations:test:host", "127.0.0.1"); draft.Set("destinations:test:port", "1");
+        draft.Set("web:listen", "http://127.0.0.1:0"); draft.Set("logging:file_enabled", "false"); draft.Set("logging:level", "None");
+        draft.Set("cache:min_free_gib", "0"); draft.Set("timing:stability_seconds", "0.1"); draft.Set("timing:reconcile_seconds", "0.1"); draft.Save();
+    }
+    public void Dispose() => temporary.Dispose();
+}

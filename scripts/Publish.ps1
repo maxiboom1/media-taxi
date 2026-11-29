@@ -64,8 +64,11 @@ $templateText = Get-Content -LiteralPath (Join-Path $projectRoot 'media-taxi.exa
 if (-not $readmeText.Contains("**$version ·") -or -not $readmeText.Contains("### $version —") -or -not $templateText.Contains("Media Taxi $version.")) {
     throw 'VERSION, README headline/changelog and INI template must agree before publishing.'
 }
-& $DotnetPath publish (Join-Path $projectRoot 'src\MediaTaxi\MediaTaxi.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage
+& $DotnetPath publish (Join-Path $projectRoot 'src\MediaTaxi.Desktop\MediaTaxi.Desktop.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+foreach ($required in @('MediaTaxi.exe','MediaTaxi.Runtime.dll','System.Windows.Forms.dll','wwwroot/index.html','wwwroot/system.html','wwwroot/styles.css','wwwroot/app.js','wwwroot/system.js','wwwroot/common.js','wwwroot/shell.js','wwwroot/indicators.js','wwwroot/tooltip.js')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) { throw "Incomplete desktop package: missing $required" }
+}
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md'),(Join-Path $projectRoot 'VERSION') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $stage 'media-taxi.example.ini') -Destination (Join-Path $stage 'media-taxi.ini')
 if (-not $MediaToolsDirectory) {
@@ -108,10 +111,22 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse -Force) {
     New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force | Out-Null
     Copy-Item -LiteralPath $file.FullName -Destination $target -Force
 }
-& (Join-Path $current 'MediaTaxi.exe') --validate-config
-if ($LASTEXITCODE -ne 0) { throw 'Current private INI failed validation; old artifacts were retained.' }
-$runtimeVersion = & (Join-Path $current 'MediaTaxi.exe') --version
-if ($LASTEXITCODE -ne 0 -or $runtimeVersion -ne "Media Taxi $version") { throw 'Published executable version does not match VERSION.' }
+function Invoke-DesktopCheck([string]$Argument) {
+    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $current 'MediaTaxi.exe'))
+    $info.ArgumentList.Add($Argument); $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $check = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $check.StandardOutput.ReadToEndAsync(); $stderr = $check.StandardError.ReadToEndAsync()
+        if (-not $check.WaitForExit(30000)) { $check.Kill($true); throw 'Desktop command check timed out.' }
+        $output = $stdout.GetAwaiter().GetResult(); $errorText = $stderr.GetAwaiter().GetResult()
+        if ($check.ExitCode -ne 0) { throw "Desktop command failed: $errorText" }
+        return $output.Trim()
+    } finally { $check.Dispose() }
+}
+Write-Output (Invoke-DesktopCheck '--validate-config')
+$runtimeVersion = Invoke-DesktopCheck '--version'
+if ($runtimeVersion -ne "Media Taxi $version") { throw 'Published executable version does not match VERSION.' }
 Copy-Item -LiteralPath $stagedZip -Destination $zipPath -Force
 # Current data/settings are now independent of every superseded generated output.
 foreach ($old in Get-ChildItem -LiteralPath $artifactRoot -Force) {
