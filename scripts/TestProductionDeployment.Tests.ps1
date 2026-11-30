@@ -50,7 +50,7 @@ Describe 'Separate production program and data folders' {
         (Get-FileHash -LiteralPath $moveIni).Hash | Should Be $hash
         Assert-MockCalled Invoke-CimMethod -Times 1 -Exactly -Scope It -ParameterFilter {$Arguments.Count -eq 1 -and $Arguments.PathName.Contains($moveProgram) -and $Arguments.PathName.Contains($moveData)}
         Assert-MockCalled Invoke-ServiceCli -Times 1 -Exactly -Scope It -ParameterFilter {$Arguments -contains '--finish-production'}
-        Assert-MockCalled New-TaxiStartMenuShortcut -Times 1 -Exactly -Scope It
+        Assert-MockCalled New-TaxiStartMenuShortcut -Times 1 -Exactly -Scope It -ParameterFilter {$Executable -eq (Join-Path $moveProgram 'MediaTaxi.exe') -and $SourceExecutable -eq (Join-Path $moveSource 'MediaTaxi.exe') -and $ConfigPath -eq (Join-Path $moveData 'media-taxi.ini')}
     }
     It 'rejects tampering before stopping the service' {
         Add-Content -LiteralPath (Join-Path $moveSource MediaTaxi.exe) -Value 'tampered'

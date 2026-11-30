@@ -109,7 +109,7 @@ try {
     }
     try { Write-Output (Invoke-ServiceCli $newGui @('--finish-production','--source-config',$oldIni,'--config',$newIni)) }
     catch { Write-Warning 'Production is installed. Old protected credential copies were retained; current production entries remain intact.' }
-    New-TaxiStartMenuShortcut $newGui
+    New-TaxiStartMenuShortcut $newGui (Join-Path $SourceDirectory 'MediaTaxi.exe') $newIni
     Write-Output "Installed program: $InstallDirectory"
     Write-Output "Writable configuration/state/logs/cache: $DataDirectory"
     Write-Output 'Service identity and startup policy retained. Original files retained; no Desktop paths are required by the installed application.'

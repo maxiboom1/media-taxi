@@ -17,10 +17,20 @@ function Get-TaxiUpdateRoot([string]$Directory, [string]$Ini) {
     if ($data -ieq $program -or $data.StartsWith($program+'\',[StringComparison]::OrdinalIgnoreCase)) { return Join-Path $env:ProgramData 'Media Taxi Ingest' }
     return $data
 }
-function New-TaxiStartMenuShortcut([string]$Executable) {
+function New-TaxiStartMenuShortcut([string]$Executable, [string]$SourceExecutable, [string]$ConfigPath) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Media Taxi Ingest.lnk'))
     $shortcut.TargetPath = $Executable; $shortcut.WorkingDirectory = [IO.Path]::GetDirectoryName($Executable); $shortcut.IconLocation = $Executable+',0'; $shortcut.Save()
+    foreach ($desktop in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('CommonDesktopDirectory')) | Select-Object -Unique) {
+        if (-not (Test-Path -LiteralPath $desktop)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $desktop -File -Filter '*.lnk') {
+            $link = $shell.CreateShortcut($file.FullName)
+            if ($link.TargetPath -ine $SourceExecutable) { continue }
+            $link.TargetPath = $Executable; $link.WorkingDirectory = [IO.Path]::GetDirectoryName($Executable); $link.IconLocation = $Executable+',0'
+            if ($link.Arguments -match '(?:^|\s)--config\s+') { $link.Arguments = '--config "'+$ConfigPath+'"' }
+            $link.Save()
+        }
+    }
 }
 function Resolve-IniPath([string]$Ini, [string]$Value) {
     if ([IO.Path]::IsPathRooted($Value)) { return [IO.Path]::GetFullPath($Value) }
