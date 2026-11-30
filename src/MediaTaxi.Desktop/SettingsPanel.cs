@@ -35,7 +35,7 @@ internal sealed partial class SettingsPanel : UserControl
     public async Task ReloadAsync()
     {
         SetBusy(true);
-        try { document = await Task.Run(() => new IniDocument(configPath, template)); RestartRequired = activeHash is not null && document.SavedTextHash != activeHash; SetNotice(RestartRequired ? "Saved settings; restart required to apply." : "Edit settings, then Save. Changes apply on Restart."); RenderCategory(); }
+        try { document = await Task.Run(() => new IniDocument(configPath, template)); credentials.Clear(); RestartRequired = activeHash is not null && document.SavedTextHash != activeHash; SetNotice(RestartRequired ? "Saved settings; restart required to apply." : "Edit settings, then Save. Changes apply on Restart."); RenderCategory(); }
         catch (Exception ex)
         {
             document = null; Report(ex); editor.Controls.Clear();
@@ -50,7 +50,7 @@ internal sealed partial class SettingsPanel : UserControl
         SetBusy(true);
         try
         {
-            var options = await Task.Run(document.Save); RestartRequired = activeHash is null || document.SavedTextHash != activeHash; SavedTimeZone = options.Web.TimeZone;
+            var options = await Task.Run(()=>credentials.Save(document)); RestartRequired = activeHash is null || document.SavedTextHash != activeHash; SavedTimeZone = options.Web.TimeZone; RenderCategory();
             activity.Write("Configuration", RestartRequired ? "INI saved; restart required. Running settings are unchanged." : "INI saved; these settings are already active."); SetNotice(RestartRequired ? "Saved — restart required" : "Saved settings are active."); return true;
         }
         catch (Exception ex) { Report(ex); return false; }

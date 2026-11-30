@@ -51,6 +51,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private Task<(FolderScan Scan, DateTimeOffset Completed)>? sourceScanTask;
     private DateTimeOffset sourceScanStarted;
     private readonly TimeProvider healthClock;
+    private readonly Security.IDestinationAccess destinationAccess;
     private readonly ConcurrentQueue<string> invalidFolders = new();
     private bool storageRecoveryPending = true;
     private DateTimeOffset? storageOutage;
@@ -61,6 +62,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     {
         this.options = options; this.store = store; this.media = media; this.inventory = inventory; this.logger = logger;
         this.healthClock = healthClock ?? TimeProvider.System;
+        destinationAccess = new Security.DestinationAccess(options);
         this.activity = activity; destinationNames = options.Destinations.ToDictionary(d => d.Id, d => d.Name);
         scanSources = scanOverride ?? new FolderScanner(options).Scan;
         probeFolder = folderProbeOverride ?? FolderAccess.Check;

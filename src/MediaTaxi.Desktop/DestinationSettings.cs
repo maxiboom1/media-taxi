@@ -18,7 +18,7 @@ internal sealed partial class SettingsPanel
             string Title() { var name = document.Get("destinations:" + id + ":name"); return string.IsNullOrWhiteSpace(name) ? fallback : name; }
             var page = new TabPage(Title()) { Name = id, Padding = new Padding(8) };
             var fields = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-            RenderFields(SettingsCatalog.Destination(id).Select(OperatorSettings.Describe), fields, (field, _) => { if (field.Key == "name") page.Text = Title(); });
+            RenderFields(SettingsCatalog.Destination(id).Select(OperatorSettings.Describe), fields, (field, _) => { if (field.Key == "name") page.Text = Title(); }, (table,row)=>RenderPassword(table,row,id), showHelp:false);
             tabs.CloseRequested += selected =>
             {
                 if (selected != page) return;

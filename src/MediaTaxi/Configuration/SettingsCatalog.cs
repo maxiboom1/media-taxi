@@ -40,7 +40,9 @@ public static partial class SettingsCatalog
         new("destinations:"+id,"path","","Destination share folder. Existing different files are never overwritten."),
         new("destinations:"+id,"host","","Tria IP address or host name for read-only OGP inventory."),
         new("destinations:"+id,"port","5254","OGP TCP port, 1..65535; normally 5254."),
-        new("destinations:"+id,"inventory_folder","IMPORTS","Logical Tria inventory folder matching the destination share.")
+        new("destinations:"+id,"inventory_folder","IMPORTS","Logical Tria inventory folder matching the destination share."),
+        new("destinations:"+id,"use_custom_credentials","false","Use a separate Windows account for this Tria share. Save and Restart to apply; OGP is unchanged."),
+        new("destinations:"+id,"username","","Bare usernames such as abekas are accepted. TRIA-COMPUTER-NAME\\abekas explicitly selects the Tria local account.")
     };
     [GeneratedRegex(@"^([^=\s]+)\s*=\s*(.*?)\s*$")] private static partial Regex Entry();
 }

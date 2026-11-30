@@ -70,7 +70,15 @@ function Stop-TaxiService([string]$Name) {
             if ($service.Status -ne 'StopPending') { $service.Stop() }
             $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
         }
-        if ($process -and -not $process.WaitForExit(10000)) { throw 'Service process has not exited. Update/restart blocked.' }
+        if ($process) {
+            $deadline=[DateTime]::UtcNow.AddSeconds(10)
+            do {
+                $stillRunning=Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+                if (-not $stillRunning) { break }
+                $stillRunning.Dispose(); Start-Sleep -Milliseconds 100
+            } while([DateTime]::UtcNow -lt $deadline)
+            if ($stillRunning) { throw 'Service process has not exited. Update/restart blocked.' }
+        }
     } finally { if ($process) { $process.Dispose() }; $service.Dispose() }
 }
 function Grant-TaxiOperator([string]$Name, [string]$Account) {

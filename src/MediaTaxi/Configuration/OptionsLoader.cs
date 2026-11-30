@@ -72,7 +72,7 @@ public static partial class OptionsLoader
             var key = $"destinations:{section.Key}:";
             var host = Value(key + "host");
             if (string.IsNullOrWhiteSpace(host)) throw new InvalidDataException(key + "host is required.");
-            o.Destinations.Add(new() { Id = section.Key, Name = Value(key + "name", section.Key), Path = Folder(key + "path"), Host = host, Port = Number(key + "port", 5254, 1, 65535), InventoryFolder = Value(key + "inventory_folder", "IMPORTS") });
+            o.Destinations.Add(new() { Id = section.Key, Name = Value(key + "name", section.Key), Path = Folder(key + "path"), Host = host, Port = Number(key + "port", 5254, 1, 65535), InventoryFolder = Value(key + "inventory_folder", "IMPORTS"), UseCustomCredentials=Boolean(key+"use_custom_credentials",false), Username=Value(key+"username","").Trim() });
         }
         Validate(o);
         return o;
@@ -80,6 +80,10 @@ public static partial class OptionsLoader
 
     public static void Validate(TaxiOptions o)
     {
+        foreach(var d in o.Destinations.Where(d=>d.UseCustomCredentials))
+        { Security.DestinationAccess.Share(d.Path); if(string.IsNullOrWhiteSpace(d.Username) || d.Username.Length > 256 || d.Username.Any(char.IsControl)) throw new InvalidDataException("Custom destination credentials require a username of 1–256 characters without control characters."); }
+        foreach(var group in o.Destinations.Where(d=>d.Path.StartsWith(@"\\",StringComparison.Ordinal)).GroupBy(d=>Security.DestinationAccess.Share(d.Path).Split('\\',StringSplitOptions.RemoveEmptyEntries)[0],StringComparer.OrdinalIgnoreCase))
+            if(group.Any(d=>d.UseCustomCredentials) && group.Any(d=>!d.UseCustomCredentials || !d.Username.Equals(group.First().Username,StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("Destinations on the same SMB server must use the same custom credential settings and username.");
         if (!double.IsFinite(o.Cache.MaxGiB) || o.Cache.MaxGiB <= 0 || o.Cache.MaxGiB > 86400 || !double.IsFinite(o.Cache.MinFreeGiB) || o.Cache.MinFreeGiB < 0)
             throw new InvalidDataException("Cache max_gib must be positive and min_free_gib nonnegative.");
         if (!Enum.TryParse<Microsoft.Extensions.Logging.LogLevel>(o.LogLevel, true, out var logLevel) || !Enum.IsDefined(logLevel))

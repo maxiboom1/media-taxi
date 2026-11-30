@@ -45,7 +45,12 @@ public sealed partial class JobEngine
     private FolderHealth PollFolder(string id, string path)
     {
         if (!folderProbes.TryGetValue(path, out var state)) folderProbes[path] = state = new();
-        return PollHealth(state, () => Task.FromResult(probeFolder(id, path, true)),
+        return PollHealth(state, () =>
+        {
+            var destination = options.Destinations.FirstOrDefault(d=>string.Equals(d.Path,path,StringComparison.OrdinalIgnoreCase));
+            if(destination is not null) destinationAccess.Ensure(destination);
+            return Task.FromResult(probeFolder(id,path,true));
+        },
             error => new FolderHealth(id, path, false, false, null, error), h => h.Readable && h.Writable);
     }
 

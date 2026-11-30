@@ -6,6 +6,13 @@ namespace MediaTaxi.Windows.Tests;
 public sealed class SettingsLayoutTests
 {
     [Fact]
+    public void ExitVerificationDoesNotRequireOpeningAServiceProcessHandle()
+    {
+        using var current=System.Diagnostics.Process.GetCurrentProcess();
+        Assert.False(ServiceProcess.WaitForExit(current.Id,TimeSpan.Zero));
+        Assert.True(ServiceProcess.WaitForExit(int.MaxValue,TimeSpan.FromSeconds(1)));
+    }
+    [Fact]
     public void ServiceProcessQueryWorksWithoutAManagementConnection()
     {
         using var controller = new System.ServiceProcess.ServiceController("EventLog");
@@ -46,6 +53,7 @@ public sealed class SettingsLayoutTests
                         Assert.All(All(panel).OfType<Panel>().Where(p=>p.Visible),p=>Assert.False(p.VerticalScroll.Visible));
                     }
                     Assert.Single(All(panel).OfType<DestinationTabs>());
+                    Assert.All(All(panel).OfType<TextBox>().Where(t=>t.Name=="destination-password"),t=>{Assert.True(t.UseSystemPasswordChar);Assert.Empty(t.Text);});
                     Assert.DoesNotContain(All(panel).OfType<Button>(),b=>b.Text=="Remove Destination");
                     completion.TrySetResult();
                 }

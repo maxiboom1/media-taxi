@@ -62,7 +62,7 @@ internal sealed class ServiceClient(string configPath, ActivityFeed feed) : IDis
                 {
                     if (service.Status != ServiceControllerStatus.StopPending) service.Stop();
                     service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(45));
-                    if (process is not null && !process.WaitForExit(10000)) throw new IOException("The service process has not exited. Restart blocked to prevent overlapping workers.");
+                    if (process is not null && !ServiceProcess.WaitForExit(process.Id,TimeSpan.FromSeconds(10))) throw new IOException("The service process has not exited. Restart blocked to prevent overlapping workers.");
                 }
                 service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
             }

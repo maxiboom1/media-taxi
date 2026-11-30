@@ -17,6 +17,7 @@ public sealed partial class JobEngine
             await using var slot = await AcquireAsync(copySlots, "copy", ct);
             ct.ThrowIfCancellationRequested();
             if (job.Retiring || !SourceMatches(job)) throw new OperationCanceledException("Source is no longer current.", ct);
+            await destinationAccess.EnsureAsync(destination,ct).WaitAsync(TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds),ct);
             var target = Path.Combine(destination.Path, job.ClipName + ".clip");
             var partial = target + "." + job.Id + ".partial";
             var resumePublication = record.CopyStatus == CopyState.InProgress;

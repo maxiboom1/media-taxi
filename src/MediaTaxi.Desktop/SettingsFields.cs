@@ -4,7 +4,7 @@ namespace MediaTaxi.Desktop;
 
 internal sealed partial class SettingsPanel
 {
-    private void RenderFields(IEnumerable<SettingField> fields, Control parent, Action<SettingField, string>? edited = null)
+    private void RenderFields(IEnumerable<SettingField> fields, Control parent, Action<SettingField, string>? edited = null, Action<TableLayoutPanel,int>? extra = null, bool showHelp=true)
     {
         var items = fields.ToArray(); var scale = DeviceDpi / 96f;
         var labelWidth = Math.Min((int)(180 * scale), items.Where(f => !f.Boolean).Select(f => TextRenderer.MeasureText(f.Label, Font).Width).DefaultIfEmpty(0).Max()) + (int)(8 * scale);
@@ -51,7 +51,7 @@ internal sealed partial class SettingsPanel
                 table.Controls.Add(browse, 2, row);
             }
             row++;
-            if (field.Help.Length > 0)
+            if (showHelp && field.Help.Length > 0)
             {
                 var help = new Label { Text = field.Help, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 6) };
                 var column = field.Boolean ? 0 : 1;
@@ -60,6 +60,7 @@ internal sealed partial class SettingsPanel
                 table.SizeChanged += (_, _) => WrapHelp(); WrapHelp();
             }
         }
+        extra?.Invoke(table,row);
         // A top-docked AutoSize table can retain a stale virtual height after long help
         // text wraps during initial layout. Size to its content before enabling scrolling.
         table.AutoSize = false;

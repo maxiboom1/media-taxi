@@ -8,6 +8,18 @@ namespace MediaTaxi.Desktop;
 
 internal static class ServiceProcess
 {
+    public static bool WaitForExit(int processId,TimeSpan timeout)
+    {
+        var timer=Stopwatch.StartNew();
+        do
+        {
+            var processes=Process.GetProcesses();
+            try { if(!processes.Any(p=>p.Id==processId)) return true; }
+            finally { foreach(var process in processes) process.Dispose(); }
+            Thread.Sleep(100);
+        } while(timer.Elapsed<timeout);
+        return false;
+    }
     private sealed class ServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
     {
         public ServiceHandle() : base(true) { }

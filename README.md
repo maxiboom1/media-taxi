@@ -1,6 +1,6 @@
 # Media Taxi
 
-**1.0.1 · Windows x64 broadcast ingest · 2026-11-30**
+**1.1.0 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -62,6 +62,16 @@ Restart resolves unsaved edits, validates the saved INI and asks for confirmatio
 X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit resolves the draft and closes only the administration client. Stop background processing explicitly through Windows Services or administrator `Stop-Service MediaTaxi`. No new logo is included.
 
 `--config PATH`, `--version` and `--validate-config` remain available. Version/validation checks exit without opening a window or starting ingest; automation should launch them with captured stdout/stderr and wait for the exit code, as the publish script does for the GUI executable.
+
+## Destination share credentials
+
+Each destination tab has **Use custom credentials**, **Username**, a masked **Password**, and **Clear**. Enable custom credentials for a UNC destination, enter its Tria account/password, then **Save** and **Restart**. The service keeps its own Windows identity while establishing a deviceless SMB connection with the destination account. OGP is independent and unchanged. `abekas` is accepted unchanged; `TRIA-COMPUTER-NAME\abekas` explicitly selects that Tria's local account. Use its actual Windows computer name, not the dashboard display name. Existing Windows connections to that server must use consistent credentials; all configured destinations on the same server must agree.
+
+Username and `use_custom_credentials` are normal INI settings. Passwords exist only in the local draft and the service user's **Windows Credential Manager**, under a Media Taxi target scoped to the absolute INI path and stable destination ID. Generic credentials use local-machine persistence for that same Windows user across logon sessions. Save through the GUI under the service's Windows account; copying an INI/ZIP to another machine/account does not copy its passwords. Passwords are absent from INI, SQLite, API snapshots, logs, command-line arguments and release ZIPs. No reveal button or stored-password prefill is provided. Destination explanations remain available as tooltips to keep the compact tab layout.
+
+Blank password fields preserve the saved value; replacement is explicit. **Clear** stages deletion on Save (disable custom credentials before saving a cleared password). Reload discards unsaved password edits. A destination removed and saved also loses only its owned stored credential. Secret writes roll back if INI publication fails. A nonsecret revision marker makes a password-only Save show **Restart required**. The running service snapshots its credentials at startup, so saved changes take effect on Restart. A restart uses the existing durable job outcomes and never resends completed attempts.
+
+Authentication is established before folder health checks and initial delivery. A missing password or mismatched username is an actionable destination error, with no silent fallback to the service identity. Wrong-password/access-denied/account-restriction/session-conflict results are retained until Restart to avoid repeatedly submitting rejected credentials. Network availability checks continue normally. Shared, bounded connection tasks allow copy cancellation even if Windows authentication is still blocked. Media Taxi never disconnects another application's SMB connections or changes Tria permissions. Enabling credentials adds no automatic resend, re-sync, media readback or test publication.
 
 ## Service installation and updates
 
@@ -342,6 +352,14 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.1.0 — 2026-11-30
+
+- Add destination-level custom SMB username and masked password controls, protected same-user Windows Credential Manager storage, explicit replacement/clear, and Save/Restart semantics. Keep passwords out of all configuration/API/log/package output.
+- Authenticate service-side folder checks and first delivery through bounded deviceless SMB connections. Preserve one delivery attempt, independent OGP, and existing Windows connections. Keep credential rejection sticky until Restart to prevent account-lockout retry loops.
+- Keep destination tabs compact with field help in tooltips; retain genuine overflow scrolling. Add credential-store, transaction rollback, username, cancellation, conflict and masking tests.
+- Verify service-process exit by process enumeration rather than opening a synchronization handle that can be denied to the delegated operator; keep the no-overlapping-workers guard for app restarts and updates.
+- Validation: 186 core/media tests, eight Windows credential/host/UI tests, 11 deployment checks and both dashboard checks passed. Two optional production-fixture tests skipped. No test credentials or media were sent to Tria; the operator enters the actual password locally after deployment.
 
 ### 1.0.1 — 2026-11-30
 

@@ -88,6 +88,8 @@ public sealed class DestinationOptions
     public string Host { get; set; } = "";
     public int Port { get; set; } = 5254;
     public string InventoryFolder { get; set; } = "IMPORTS";
+    public bool UseCustomCredentials { get; set; }
+    public string Username { get; set; } = "";
 }
 
 public sealed class FileLogOptions
