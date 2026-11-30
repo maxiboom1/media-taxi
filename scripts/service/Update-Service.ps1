@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Package,
-    [string]$InstallDirectory = (Split-Path -Parent $PSScriptRoot),
+    [string]$InstallDirectory,
     [string]$ConfigPath,
     [string]$ServiceName = 'MediaTaxi'
 )
 $ErrorActionPreference = 'Stop'
+if (-not $InstallDirectory) { $InstallDirectory = Split-Path -Parent $PSScriptRoot }
 Import-Module (Join-Path $PSScriptRoot 'ServiceTools.psm1') -Force
 Assert-Administrator
 $InstallDirectory = Resolve-FullPath $InstallDirectory

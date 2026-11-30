@@ -1,6 +1,6 @@
 # Media Taxi
 
-**1.0.0 · Windows x64 broadcast ingest · 2026-11-29**
+**1.0.1 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -14,7 +14,7 @@ The original writer and the C# implementation passed offline production-fixture 
 4. In an **administrator PowerShell** window, install the service once. The installer prompts locally for the selected Windows account password (not a PIN), grants service-logon rights and service query/start/stop permission to that operator, and starts the automatic service:
 
 ```powershell
-.\service\Install-Service.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Install-Service.ps1
 ```
 
 5. Double-click `MediaTaxi.exe`, or launch the administration client with the configuration registered for the service:
@@ -72,10 +72,10 @@ EditShare mount/authentication management is external. Storage must be accessibl
 Install once from the stable deployment directory. Updates replace files at that same location and retain service registration, account and permissions. In elevated PowerShell:
 
 ```powershell
-.\service\Update-Service.ps1 -Package 'C:\Downloads\media-taxi-current.zip'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -Package 'C:\Downloads\media-taxi-current.zip'
 # Optional explicit target when launched elsewhere:
 # -InstallDirectory 'C:\Broadcast\MediaTaxi' -ConfigPath 'C:\Broadcast\MediaTaxi\media-taxi.ini'
-.\service\Uninstall-Service.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Uninstall-Service.ps1
 ```
 
 The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `%ProgramData%\MediaTaxi\UpdateBackups\MediaTaxi`. Only the latest successful rollback backup is retained outside `artifacts`. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. On failure after replacement, program files are restored; the live ledger is never rolled back, because the new runtime may have already processed media. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
@@ -342,6 +342,12 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.1 — 2026-11-30
+
+- Fix Windows PowerShell 5.1 `-File` startup: resolve the default installation folder in the script body, after `$PSScriptRoot` is initialized, for installation and updates. Explicit target folders are preserved.
+- Document process-only execution-policy launch commands. Add subprocess checks launched from System32 without an explicit installation folder, alongside the update safety suite. Service registration/credentials remain operator-controlled; ingest behavior is unchanged.
+- Validation: all 11 deployment/entrypoint checks and six Windows host/UI tests passed; the Release solution build completed without warnings. Full elevated installation still requires the operator's local credentials.
 
 ### 1.0.0 — 2026-11-29
 

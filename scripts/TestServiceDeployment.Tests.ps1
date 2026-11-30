@@ -4,6 +4,46 @@ $project = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'service/ServiceTools.psm1') -Force -DisableNameChecking
 $updateScript = Join-Path $PSScriptRoot 'service/Update-Service.ps1'
 
+Describe 'Windows PowerShell File entrypoints' {
+    It 'resolves script-relative defaults from System32 and preserves explicit targets' -TestCases @(
+        @{ ScriptName='Install-Service.ps1'; Explicit=$false },
+        @{ ScriptName='Update-Service.ps1'; Explicit=$false },
+        @{ ScriptName='Install-Service.ps1'; Explicit=$true },
+        @{ ScriptName='Update-Service.ps1'; Explicit=$true }
+    ) {
+        param($ScriptName,$Explicit)
+        $root=Join-Path ([IO.Path]::GetTempPath()) ('taxi entrypoint '+[Guid]::NewGuid().ToString('N'))
+        $serviceFolder=Join-Path $root 'service'; New-Item -ItemType Directory -Path $serviceFolder -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('service/'+$ScriptName)) -Destination $serviceFolder
+        # Stop before any privileged work. Exercise the unchanged production script
+        # in a real powershell.exe -File process, replacing only its helper module.
+        Set-Content -LiteralPath (Join-Path $serviceFolder 'ServiceTools.psm1') -Value @'
+function Assert-Administrator {}
+function Resolve-FullPath([string]$Path) { [Console]::WriteLine('Resolved installation: '+$Path); throw 'Entrypoint test complete' }
+'@
+        $info=New-Object Diagnostics.ProcessStartInfo
+        $info.FileName=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        $info.WorkingDirectory=Join-Path $env:SystemRoot 'System32'
+        $info.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $serviceFolder $ScriptName)+'"'
+        if($ScriptName -eq 'Update-Service.ps1') { $info.Arguments += ' -Package "C:\unused-test.zip"' }
+        $expected=$root
+        if($Explicit) { $expected=Join-Path $root 'explicit target'; $info.Arguments += ' -InstallDirectory "'+$expected+'"' }
+        $info.UseShellExecute=$false; $info.CreateNoWindow=$true; $info.RedirectStandardError=$true; $info.RedirectStandardOutput=$true
+        $process=$null
+        try {
+            $process=[Diagnostics.Process]::Start($info)
+            $stdout=$process.StandardOutput.ReadToEndAsync(); $stderr=$process.StandardError.ReadToEndAsync()
+            if(-not $process.WaitForExit(15000)) { $process.Kill(); throw 'Entrypoint test timed out.' }
+            $resolved=$stdout.GetAwaiter().GetResult(); $output=$resolved+$stderr.GetAwaiter().GetResult()
+            $resolved | Should Match ([Regex]::Escape('Resolved installation: '+$expected))
+            $output | Should Not Match 'ParameterArgumentValidationErrorEmptyStringNotAllowed'
+        } finally {
+            if($process) { $process.Dispose() }
+            $safe=Assert-OwnedPath ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileName($root)); Remove-Item -LiteralPath $safe -Recurse -Force
+        }
+    }
+}
+
 Describe 'Service update publication safety' {
     BeforeEach {
         $script:testRoot = Join-Path ([IO.Path]::GetTempPath()) ('taxi-update-test-' + [Guid]::NewGuid().ToString('N'))
