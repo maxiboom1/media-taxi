@@ -35,7 +35,7 @@ public static class RuntimeFactory
         builder.Services.AddHostedService(p => p.GetRequiredService<JobEngine>());
         configure?.Invoke(builder.Services);
         var app = builder.Build();
-        try { DashboardEndpoints.Map(app, app.Services.GetRequiredService<IApplicationView>()); return app; }
+        try { DashboardEndpoints.Map(app, app.Services.GetRequiredService<IApplicationView>(), options.Ui); return app; }
         catch { app.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
     }
 }

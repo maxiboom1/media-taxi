@@ -3,7 +3,7 @@ namespace MediaTaxi.Configuration;
 /// <summary>The desktop projection is deliberately smaller than the complete INI catalog.</summary>
 public static class OperatorSettings
 {
-    public static IReadOnlyList<string> Categories { get; } = Array.AsReadOnly(new[] { "Folders", "Workers", "Proxy", "Web", "Logging", "Destinations" });
+    public static IReadOnlyList<string> Categories { get; } = Array.AsReadOnly(new[] { "Folders", "Workers", "Proxy", "Web", "UI", "Logging", "Destinations" });
 
     public static IReadOnlyList<SettingField> Fields(string category, IReadOnlyList<SettingField> catalog)
     {
@@ -13,6 +13,7 @@ public static class OperatorSettings
             "Workers" => ["workers:native", "workers:normalize", "workers:proxy", "workers:copy", "workers:copies_per_destination", "media:allow_normalization", "media:threads"],
             "Proxy" => catalog.Where(f => f.Section == "proxy").Select(f => f.FullKey).ToArray(),
             "Web" => ["web:listen"],
+            "UI" => catalog.Where(f => f.Section == "ui").Select(f => f.FullKey).ToArray(),
             "Logging" => ["logging:file_enabled", "logging:level", "logging:max_files", "logging:max_mib"],
             _ => []
         };
@@ -39,6 +40,12 @@ public static class OperatorSettings
             "proxy:crf" => ("Quality (CRF)", field.Help),
             "proxy:channels" => ("Audio channels", field.Help),
             "web:listen" => ("Dashboard address / port", "HTTP listening address, for example http://0.0.0.0:8080. Changes apply after Restart."),
+            "ui:animation_enabled" => ("Animate dashboard logo", "Show the star and fading tail on the dashboard logo, even when Windows visual effects are disabled. Hidden browser tabs pause it. Save and Restart to apply."),
+            "ui:duration_seconds" => ("Lap duration (seconds)", "Time for the star to travel once around the logo. Larger values move more slowly. Valid range: 1–60; default: 4."),
+            "ui:interval_seconds" => ("Repeat interval (seconds)", "Time between the starts of two laps, including the lap and its 0.5-second tail fade. Valid range: 2–3600; default: 20."),
+            "ui:tail_length_px" => ("Tail length (pixels)", "Length of the fading tail at the dashboard logo's displayed size. Valid range: 0–80; default: 48."),
+            "ui:start_intensity" => ("Start intensity", "Glow intensity at the beginning of the lap. Changes gradually to End intensity. Valid range: 0–25; default: 1."),
+            "ui:end_intensity" => ("End intensity", "Glow intensity at the end of the lap. Valid range: 0–25; approved default: 25."),
             "logging:file_enabled" => ("Create log files", "Write rotating diagnostic log files. Turning this off does not disable the live Status log."),
             "logging:level" => ("Level", "Minimum severity written to diagnostic log files. The live Status log continues to show activity and errors."),
             "logging:max_files" => ("Max files", "Maximum number of log files, including the current file. Valid range: 1–20."),

@@ -46,6 +46,13 @@ public sealed class SettingsLayoutTests
                     var fields = All(panel).OfType<Panel>().Single(c=>c.AccessibleName=="Settings fields");
                     Assert.False(fields.VerticalScroll.Visible);
                     Assert.Contains(All(panel),c=>c.Name=="media:threads" && c.Visible);
+                    categories.SelectedItem="UI"; form.PerformLayout(); Application.DoEvents();
+                    Assert.Contains(All(panel).OfType<CheckBox>(),c=>c.Name=="ui:animation_enabled" && c.Checked && c.Text=="Animate dashboard logo");
+                    var duration=All(panel).OfType<TextBox>().Single(c=>c.Name=="ui:duration_seconds");
+                    Assert.Equal("4",duration.Text); duration.Text="6";
+                    Assert.Equal("25",All(panel).OfType<TextBox>().Single(c=>c.Name=="ui:end_intensity").Text);
+                    Assert.True(panel.IsDirty); Assert.True(await panel.SaveAsync()); Assert.True(panel.RestartRequired);
+                    Assert.Equal(6,MediaTaxi.Configuration.OptionsLoader.Load(Path.Combine(root,"media-taxi.ini")).Ui.DurationSeconds);
                     categories.SelectedItem="Destinations"; form.PerformLayout(); Application.DoEvents();
                     foreach (TabPage destination in All(panel).OfType<DestinationTabs>().Single().TabPages)
                     {

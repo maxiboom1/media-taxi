@@ -4,6 +4,17 @@ $project = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'service/ServiceTools.psm1') -Force -DisableNameChecking
 $updateScript = Join-Path $PSScriptRoot 'service/Update-Service.ps1'
 
+Describe 'Versioned service description' {
+    It 'uses the operator text with a blank line and the supplied version' {
+        (Get-TaxiServiceDescription '1.0.5') | Should Be "Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.`r`n`r`nI/O Systems Media Taxi Ingest Service. Ver 1.0.5"
+        (Get-TaxiServiceDescription '2.3.4') | Should Match 'Ver 2\.3\.4$'
+    }
+    It 'rejects missing or invalid versions' {
+        { Get-TaxiServiceDescription '' } | Should Throw
+        { Get-TaxiServiceDescription "1.0.5`nother" } | Should Throw
+    }
+}
+
 Describe 'Windows PowerShell File entrypoints' {
     It 'resolves script-relative defaults from System32 and preserves explicit targets' -TestCases @(
         @{ ScriptName='Install-Service.ps1'; Explicit=$false },
@@ -52,6 +63,7 @@ Describe 'Service update publication safety' {
         $script:ini = Join-Path $installed 'media-taxi.ini'
         $script:serviceName = 'MediaTaxi.Test'
         $script:running = $false; $script:failStartup = $false; $script:starts = 0
+        $script:scm = @{ Description = 'Previous service description' }
         $script:priorProgramData = $env:ProgramData; $env:ProgramData = Join-Path $testRoot 'program-data'
         New-Item -ItemType Directory -Path $installed,$packageRoot,(Join-Path $installed 'runtime/state'),(Join-Path $installed 'runtime/work') -Force | Out-Null
         Set-Content -LiteralPath $ini -Value "; Private operator comment`n[folders]`nstate=runtime/state`nwork=runtime/work"
@@ -73,7 +85,8 @@ Describe 'Service update publication safety' {
         Mock Assert-Administrator {}
         Mock Close-TaxiWindows {}
         Mock Stop-TaxiService {}
-        Mock Get-CimInstance { [pscustomobject]@{ PathName=('"'+(Join-Path $installed 'MediaTaxi.Service.exe')+'" --config "'+$ini+'" --service-name "MediaTaxi.Test"') } }
+        Mock Get-CimInstance { [pscustomobject]@{ Description=$scm.Description; PathName=('"'+(Join-Path $installed 'MediaTaxi.Service.exe')+'" --config "'+$ini+'" --service-name "MediaTaxi.Test"') } }
+        Mock Set-Service { param($Name,$Description); $scm.Description = $Description }
         Mock Get-Service {
             $item = [pscustomobject]@{ Status=$(if($running){'Running'}else{'Stopped'}) }
             $item | Add-Member ScriptMethod WaitForStatus { param($status,$timeout) } -PassThru
@@ -102,12 +115,15 @@ Describe 'Service update publication safety' {
         (Test-Path -LiteralPath (Join-Path $installed 'unrelated.txt')) | Should Be $true
         (Test-Path -LiteralPath (Join-Path $installed 'obsolete.dll')) | Should Be $false
         Assert-MockCalled Start-Service -Times 0 -Exactly -Scope It
+        $scm.Description | Should Be (Get-TaxiServiceDescription '1.0.0')
+        Assert-MockCalled Set-Service -Times 1 -Exactly -Scope It -ParameterFilter { $Name -eq $serviceName -and $Description -like '*Ver 1.0.0' }
     }
     It 'starts an originally running service and checks liveness rather than storage readiness' {
         $script:running=$true
         & $updateScript -Package $zip -InstallDirectory $installed -ServiceName $serviceName
         Assert-MockCalled Start-Service -Times 1 -Exactly -Scope It
         Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Uri.AbsolutePath -eq '/health/live' }
+        $scm.Description | Should Be (Get-TaxiServiceDescription '1.0.0')
     }
     It 'restores program files after startup failure without rolling back a changed ledger' {
         $script:running=$true; $script:failStartup=$true
@@ -116,12 +132,15 @@ Describe 'Service update publication safety' {
         (Get-Content -LiteralPath (Join-Path $installed 'runtime/state/ledger.txt') -Raw).Trim() | Should Be 'new runtime ledger'
         (Test-Path -LiteralPath (Join-Path $installed 'obsolete.dll')) | Should Be $true
         Assert-MockCalled Start-Service -Times 2 -Exactly -Scope It
+        $scm.Description | Should Be 'Previous service description'
+        Assert-MockCalled Set-Service -Times 2 -Exactly -Scope It
     }
     It 'rejects a tampered ZIP before stopping the installed service' {
         Add-Content -LiteralPath (Join-Path $packageRoot 'owned.dll') -Value 'tampered'
         Compress-Archive -Path $packageRoot -DestinationPath $zip -Force
         { & $updateScript -Package $zip -InstallDirectory $installed -ServiceName $serviceName } | Should Throw
         Assert-MockCalled Stop-TaxiService -Times 0 -Exactly -Scope It
+        Assert-MockCalled Set-Service -Times 0 -Exactly -Scope It
         (Get-Content -LiteralPath (Join-Path $installed 'owned.dll') -Raw).Trim() | Should Be 'old'
     }
     It 'rejects path traversal and private runtime paths' {

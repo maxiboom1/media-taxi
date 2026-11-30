@@ -6,6 +6,10 @@ function Assert-Administrator {
     if (-not ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this script in an elevated PowerShell window.' }
 }
 function Resolve-FullPath([string]$Path) { return [IO.Path]::GetFullPath($Path) }
+function Get-TaxiServiceDescription([string]$Version) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') { throw 'Invalid Media Taxi version for service description.' }
+    return "Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.`r`n`r`nI/O Systems Media Taxi Ingest Service. Ver $Version"
+}
 function Get-TaxiConfigurationPath([string]$Directory, [string]$Name) {
     $registration = Get-CimInstance Win32_Service -Filter ("Name='" + $Name.Replace("'","''") + "'")
     if ($registration -and $registration.PathName.StartsWith(('"' + (Join-Path $Directory 'MediaTaxi.Service.exe') + '" '),[StringComparison]::OrdinalIgnoreCase) -and $registration.PathName -match '(?:^|\s)--config\s+"([^"]+)"') { return $Matches[1] }

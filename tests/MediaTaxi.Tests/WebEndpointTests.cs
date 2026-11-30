@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MediaTaxi.Domain;
+using MediaTaxi.Configuration;
 using MediaTaxi.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -68,7 +69,7 @@ public sealed class WebEndpointTests
         await using var host = await TestWebHost.StartAsync();
         foreach(var (file,type) in new[]{("favicon.ico","image/x-icon"),("brand/media-taxi-logo.png","image/png")})
         {
-            using var response=await host.Client.GetAsync("/"+file+"?v=1.0.4");
+            using var response=await host.Client.GetAsync("/"+file+"?v=1.0.5");
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal(type,response.Content.Headers.ContentType?.MediaType);
             Assert.Equal("no-cache",response.Headers.CacheControl?.ToString());
             var expected=await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory,"wwwroot",file));
@@ -76,6 +77,19 @@ public sealed class WebEndpointTests
         }
     }
 
+    [Fact]
+    public async Task DashboardUiEndpointExposesOnlyRunningPresentationSettingsAndIsReadOnly()
+    {
+        await using var host = await TestWebHost.StartAsync(new UiOptions { AnimationEnabled = false, DurationSeconds = 6, IntervalSeconds = 32, TailLengthPx = 16, StartIntensity = 3, EndIntensity = 24 });
+        using var response = await host.Client.GetAsync("/api/ui");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode); Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        using var value = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var ui = value.RootElement; Assert.Equal(6, ui.EnumerateObject().Count());
+        Assert.False(ui.GetProperty("animationEnabled").GetBoolean()); Assert.Equal(6, ui.GetProperty("durationSeconds").GetDouble());
+        Assert.Equal(32, ui.GetProperty("intervalSeconds").GetDouble()); Assert.Equal(16, ui.GetProperty("tailLengthPx").GetDouble());
+        Assert.Equal(3, ui.GetProperty("startIntensity").GetDouble()); Assert.Equal(24, ui.GetProperty("endIntensity").GetDouble());
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await host.Client.PostAsync("/api/ui", null)).StatusCode);
+    }
     [Fact]
     public async Task ServerSentEventsDeliverInitialRevisionAndLaterChanges()
     {
@@ -97,7 +111,7 @@ public sealed class WebEndpointTests
         public HttpClient Client { get; } = client;
         public FakeView View { get; } = view;
 
-        public static async Task<TestWebHost> StartAsync()
+        public static async Task<TestWebHost> StartAsync(UiOptions? ui = null)
         {
             string root = Path.Combine(Path.GetTempPath(), "media-taxi-web-tests-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -114,7 +128,7 @@ public sealed class WebEndpointTests
             builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
             var app = builder.Build();
             var view = new FakeView();
-            DashboardEndpoints.Map(app, view);
+            DashboardEndpoints.Map(app, view, ui);
             await app.StartAsync();
             string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             return new TestWebHost(app, new HttpClient { BaseAddress = new Uri(address) }, view, root);

@@ -8,7 +8,7 @@ public sealed class DesktopConfigurationTests
     public void OperatorFieldsExposeOnlyTheRequestedSettingsAndBindToOriginalIniKeys()
     {
         var catalog = SettingsCatalog.Read(File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini")));
-        Assert.Equal(new[] { "Folders", "Workers", "Proxy", "Web", "Logging", "Destinations" }, OperatorSettings.Categories);
+        Assert.Equal(new[] { "Folders", "Workers", "Proxy", "Web", "UI", "Logging", "Destinations" }, OperatorSettings.Categories);
         var visible = OperatorSettings.Categories.SelectMany(category => OperatorSettings.Fields(category, catalog)).ToArray();
         Assert.DoesNotContain(visible, f => f.FullKey is "folders:work" or "folders:state" or "web:time_zone" or "logging:directory" || f.Section is "timing" or "cache");
         Assert.All(visible, f => Assert.True(char.IsUpper(f.Label[0])));
@@ -88,8 +88,38 @@ public sealed class DesktopConfigurationTests
         var template = File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini"));
         var fields = SettingsCatalog.Read(template); Assert.True(fields.Count > 50);
         Assert.Equal(fields.Count, fields.Select(f => f.FullKey).Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        Assert.Equal(9, fields.Select(f => f.Section.Split(':')[0]).Distinct().Count());
+        Assert.Equal(10, fields.Select(f => f.Section.Split(':')[0]).Distinct().Count());
         foreach (var field in SettingsCatalog.Destination("spare")) Assert.Contains(fields, f => f.Section.StartsWith("destinations:", StringComparison.Ordinal) && f.Key == field.Key);
+    }
+    [Fact]
+    public void AnimationSettingsSaveReloadAndRetainApprovedDefaultsWhenAbsent()
+    {
+        using var fixture = new DesktopConfigFixture();
+        var document = new IniDocument(fixture.Path);
+        var ui = OptionsLoader.Load(fixture.Path).Ui;
+        Assert.True(ui.AnimationEnabled); Assert.Equal(4, ui.DurationSeconds); Assert.Equal(20, ui.IntervalSeconds);
+        Assert.Equal(48, ui.TailLengthPx); Assert.Equal(1, ui.StartIntensity); Assert.Equal(25, ui.EndIntensity);
+        document.Set("ui:animation_enabled", "false"); document.Set("ui:duration_seconds", "6.5"); document.Set("ui:interval_seconds", "32");
+        document.Set("ui:tail_length_px", "80"); document.Set("ui:start_intensity", "2.5"); document.Set("ui:end_intensity", "18");
+        document.Save(); ui = OptionsLoader.Load(fixture.Path).Ui;
+        Assert.False(ui.AnimationEnabled); Assert.Equal(6.5, ui.DurationSeconds); Assert.Equal(32, ui.IntervalSeconds);
+        Assert.Equal(80, ui.TailLengthPx); Assert.Equal(2.5, ui.StartIntensity); Assert.Equal(18, ui.EndIntensity);
+        var missing = UiOptions.Load(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Assert.True(missing.AnimationEnabled); Assert.Equal(25, missing.EndIntensity);
+    }
+    [Theory]
+    [InlineData("duration_seconds", "0")]
+    [InlineData("duration_seconds", "NaN")]
+    [InlineData("interval_seconds", "4")]
+    [InlineData("tail_length_px", "81")]
+    [InlineData("start_intensity", "-1")]
+    [InlineData("end_intensity", "26")]
+    [InlineData("animation_enabled", "yes")]
+    public void InvalidAnimationSettingsDoNotOverwriteTheIni(string key, string value)
+    {
+        using var fixture = new DesktopConfigFixture(); var before = File.ReadAllText(fixture.Path);
+        var document = new IniDocument(fixture.Path); document.Set("ui:" + key, value);
+        Assert.Throws<InvalidDataException>(() => document.Save()); Assert.Equal(before, File.ReadAllText(fixture.Path));
     }
     [Fact]
     public void NewIniCanBeCreatedFromTemplateWithoutOverwritingAnExternalReplacement()

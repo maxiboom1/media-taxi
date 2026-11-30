@@ -17,6 +17,8 @@ if ($ServiceName -notmatch '^[A-Za-z0-9_.-]{1,80}$') { throw 'Invalid service na
 if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) { throw 'Service already installed. Use Update-Service.ps1; do not reinstall for updates.' }
 $executable = Join-Path $InstallDirectory 'MediaTaxi.Service.exe'
 Write-Output (Invoke-ServiceCli $executable @('--validate-config','--config',$ConfigPath))
+$version = (Get-Content -LiteralPath (Join-Path $InstallDirectory 'VERSION') -Raw).Trim()
+$description = Get-TaxiServiceDescription $version
 if (-not $Credential) { $Credential = Get-Credential -UserName $OperatorAccount -Message 'Windows account for Media Taxi service. Password is stored by Windows, never in the INI.' }
 if (-not $Credential) { throw 'Service installation cancelled.' }
 if ($Credential.UserName -ine $OperatorAccount) { throw 'This installation expects service and operator to use the same selected Windows account.' }
@@ -24,7 +26,7 @@ Close-TaxiWindows $InstallDirectory $ConfigPath
 Grant-ServiceLogon $Credential.UserName
 if (-not [Diagnostics.EventLog]::SourceExists($ServiceName)) { [Diagnostics.EventLog]::CreateEventSource($ServiceName,'Application') }
 $binary = '"' + $executable + '" --config "' + $ConfigPath + '" --service-name "' + $ServiceName + '"'
-New-Service -Name $ServiceName -DisplayName 'Media Taxi Ingest' -BinaryPathName $binary -StartupType Automatic -Credential $Credential -Description 'Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.' | Out-Null
+New-Service -Name $ServiceName -DisplayName 'Media Taxi Ingest' -BinaryPathName $binary -StartupType Automatic -Credential $Credential -Description $description | Out-Null
 try {
     Grant-TaxiOperator $ServiceName $OperatorAccount
     Start-Service -Name $ServiceName

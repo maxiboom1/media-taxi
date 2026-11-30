@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.4 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.5 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -47,7 +47,7 @@ The startup brief describes the version/INI, native format, worker limits, norma
 
 Status offers All/Warnings/Errors filters, Auto-scroll, Copy selected, Clear view, Open log folder and Open Dashboard. Scrolling upward suspends following. Clear view only hides existing session entries; it does not delete files or job records. A virtual list and 250 ms batched updates retain at most 10,000 events or approximately 16 MiB of conservatively estimated event memory. The GUI log survives an in-window runtime restart, but starts a new session after exiting the application. Enabled rotating files retain operational events and diagnostics according to the configured log level and file limits.
 
-**Settings** exposes everyday controls in Folders, Workers, Proxy, Web, Logging and Destinations, using readable capitalized captions and compact right-aligned labels. Folders shows Watch, Finished, Failed and Proxy. Work/State, cache limits, media-tool paths/timeouts, timing, display time zone and log directory remain INI-only and survive GUI saves. Folder fields include browse buttons.
+**Settings** exposes everyday controls in Folders, Workers, Proxy, Web, UI, Logging and Destinations, using readable capitalized captions and compact right-aligned labels. Folders shows Watch, Finished, Failed and Proxy. Work/State, cache limits, media-tool paths/timeouts, timing, display time zone and log directory remain INI-only and survive GUI saves. Folder fields include browse buttons.
 
 Workers explains native processing, incoming transcoding, proxy and total/per-destination copy concurrency. **Allow incoming media transcode** enables the existing normalization policy. **Video threads per transcode** requests CPU parallelism within each FFmpeg video transcode, including proxies; worker counts control simultaneous files. Four threads is the default, not a total CPU cap, and this setting does not control native rewrap concurrency. **Start proxy only after all Hi-Res finished** defers new proxy starts while Hi-Res processing/delivery is pending; running proxies continue.
 
@@ -71,7 +71,20 @@ The curated user-approved raster artwork lives in `assets/branding/`. PNG and IC
 
 Activity and System use the approved **full horizontal wordmark** at **23 CSS pixels high**, automatic proportional width (approximately 124 px), and **6 px left padding** in the existing 48 px header. The additional Media Taxi Ingest heading is removed; the logo has an accessible Media Taxi name. Both pages use the supplied **16/32/48 px favicon** with a branding-revision query. The high-resolution PNG is unchanged.
 
-The approved browser-only star animation follows an invisible path traced from the logo's actual outer silhouette: **4-second lap**, **48 px tapered tail**, glow intensity **1 → 25** interpolated across the lap, and a **20-second start-to-start interval**. The enlarged white core, coral halo, four-point shimmer and half-second final tail fade match the accepted preview. The first lap starts after 700 ms. These are fixed presentation values in `brand.js`; preview controls and the traced outline are not included in the dashboard. Hidden tabs and reduced-motion preferences suspend animation, and page restoration resumes it. Idle periods hold no animation-frame loop. It makes no server requests and has no relationship to ingest or OGP status.
+The approved browser-only star animation follows an invisible path traced from the logo's actual outer silhouette. Defaults are a **4-second lap**, **48 px tapered tail**, glow intensity **1 → 25** interpolated across the lap, and a **20-second start-to-start interval**. The enlarged white core, coral halo, four-point shimmer and half-second final tail fade match the accepted preview. The first lap starts after 700 ms. The operator-requested animation runs even when the host disables Windows visual effects and Chrome reports reduced motion; no operating-system or browser preference is changed. Hidden tabs suspend animation, and page restoration resumes it. Idle periods hold no animation-frame loop. The effect has no relationship to ingest or OGP status.
+
+**Settings → UI** exposes the animation controls below, also available in INI section `[ui]`. Save and Restart to apply to both Activity and System dashboards. Browsers read the running presentation values through read-only `/api/ui` on load and SSE reconnection; they retain existing values during temporary connection failures. Disabling animation leaves the static logo. Logo dimensions, border geometry and core/star size remain as approved.
+
+| UI control / INI key | Default | Valid values |
+|---|---:|---|
+| Animate dashboard logo / `animation_enabled` | `true` | `true` / `false` |
+| Lap duration (seconds) / `duration_seconds` | 4 | 1–60; larger values move more slowly |
+| Repeat interval (seconds) / `interval_seconds` | 20 | 2–3600, at least lap duration + 0.5 seconds |
+| Tail length (pixels) / `tail_length_px` | 48 | 0–80; zero hides the tail |
+| Start intensity / `start_intensity` | 1 | 0–25 |
+| End intensity / `end_intensity` | 25 | 0–25 |
+
+Numeric animation values accept decimal points. No preview editing controls or traced outline appear on the read-only web dashboards.
 
 The Windows footer places the compact symbol at **24 × 24 logical pixels**, vertically centered **8 px** before status/uptime. Embedded resources select the nearest supplied resolution at or above the rendered DPI size, refresh on DPI changes and release old images/icons. The existing footer height, restart message and Save/Reload/Restart/Exit layout remain intact. The supplied nine-frame ICO brands both executables, the title bar/taskbar and the tray; normal executable-based shortcuts inherit the application icon. The coral tray mark is static branding, with existing tooltip/menu behavior. There is no new Windows header band, About screen or logo animation. The full horizontal wordmark is used in this README with its aspect ratio preserved.
 
@@ -90,6 +103,14 @@ Authentication is established before folder health checks and initial delivery. 
 ## Service installation and updates
 
 The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), and runs as the selected operator account. The installer requires elevation and that account's Windows password; it passes a credential object to Windows, never a password in process arguments, logs or the INI. Service and operator use the same selected identity. Account password changes must also be applied to the service's Log On credentials in Windows Services. Local pipe access is limited to that identity, administrators and SYSTEM; network logons are denied.
+
+Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Failed updates restore the previous description alongside the program files; service identity, startup type and permissions remain intact.
+
+```text
+Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.
+
+I/O Systems Media Taxi Ingest Service. Ver 1.0.5
+```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
 
@@ -243,6 +264,7 @@ The independent OGP client ports the existing tested AMP Controller handshake, n
 | `/api/events` | SSE revision notifications and heartbeat; reconnect reloads a snapshot |
 | `/api/system` | Folders, workers, media tools, servers, errors and readiness |
 | `/api/statistics` | Rolling 24-hour counters |
+| `/api/ui` | Running public animation settings only; no paths, credentials or editing commands |
 | `/health/live` | Process is serving HTTP |
 | `/health/ready` | 200 when processing prerequisites are healthy, otherwise 503 |
 
@@ -386,6 +408,13 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.5 — 2026-11-30
+
+- Fix the invisible dashboard animation on hosts with Windows visual effects disabled: Chrome reported reduced motion, which suppressed the entire effect in 1.0.4. Run the explicitly approved occasional logo animation on visible pages without changing system preferences; retain its exact geometry, 4-second lap, 48 px tail, intensity 1 → 25 and 20-second interval.
+- Add Settings → UI for animation on/off, lap duration, repeat interval, tail length and start/end intensity. Keep approved defaults, validate ranges/timing, retain INI comments and apply saved settings on Restart; read-only dashboard settings reload on reconnection.
+- Set the requested two-paragraph, versioned Windows service description during installation and updates. Restore the previous description if an update rolls back, preserving the service account, permissions, startup policy, settings and job ledger.
+- Verify animation with reduced motion enabled, configurable timing/intensity/on-off, settings persistence/validation, hidden-tab/page lifecycle handling, dashboard live updates, HTTP assets, Windows UI and deployment/update rollback checks. No media processing or delivery behavior changes.
 
 ### 1.0.4 — 2026-11-30
 

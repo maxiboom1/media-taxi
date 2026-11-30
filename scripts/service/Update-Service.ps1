@@ -33,6 +33,7 @@ New-Item -ItemType Directory -Path $staging,$backupRoot -Force | Out-Null
 $updateLock = [IO.FileStream]::new((Join-Path $backupRoot 'update.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $backup = Join-Path $backupRoot ([DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N'))
 $stateLock = $null; $workLock = $null; $serviceStopped = $false; $replaced = $false; $startedNewRuntime = $false; $wasRunning = $false
+$descriptionChanged = $false; $previousDescription = $null
 try {
     Expand-Archive -LiteralPath $Package -DestinationPath $staging
     $candidate = Join-Path $staging 'media-taxi-current'
@@ -47,6 +48,7 @@ try {
         if (-not $entry -or -not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $entry.Value) { throw "Package integrity check failed: $relative" }
     }
     $version = (Get-Content -LiteralPath (Join-Path $candidate 'VERSION') -Raw).Trim()
+    $description = Get-TaxiServiceDescription $version
     if ((Invoke-ServiceCli (Join-Path $candidate 'MediaTaxi.Service.exe') @('--version')) -ne "Media Taxi $version") { throw 'Package version mismatch.' }
     Write-Output (Invoke-ServiceCli (Join-Path $candidate 'MediaTaxi.Service.exe') @('--validate-config','--config',$ConfigPath))
     $values = Read-IniValues $ConfigPath
@@ -62,6 +64,7 @@ try {
     }
     $registration = Get-CimInstance Win32_Service -Filter ("Name='" + $ServiceName + "'")
     if (-not $registration -or -not $registration.PathName.StartsWith(('"' + (Join-Path $InstallDirectory 'MediaTaxi.Service.exe') + '" '),[StringComparison]::OrdinalIgnoreCase) -or $registration.PathName.IndexOf(('--config "' + $ConfigPath + '"'),[StringComparison]::OrdinalIgnoreCase) -lt 0) { throw 'Installed service executable/config does not match this update target.' }
+    $previousDescription = $registration.Description
     Close-TaxiWindows $InstallDirectory $ConfigPath
     $wasRunning = (Get-Service -Name $ServiceName).Status -ne 'Stopped'
     Stop-TaxiService $ServiceName; $serviceStopped = $true
@@ -86,6 +89,8 @@ try {
         Copy-Item -LiteralPath (Assert-OwnedPath $candidate $relative) -Destination $target -Force
     }
     $stateLock.Dispose(); $stateLock = $null; $workLock.Dispose(); $workLock = $null
+    Set-Service -Name $ServiceName -Description $description
+    $descriptionChanged = $true
     if ($wasRunning) {
         Start-Service -Name $ServiceName
         (Get-Service -Name $ServiceName).WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running,[TimeSpan]::FromSeconds(30))
@@ -114,6 +119,7 @@ try {
     if ($stateLock) { $stateLock.Dispose(); $stateLock = $null }; if ($workLock) { $workLock.Dispose(); $workLock = $null }
     if ($replaced) {
         Stop-TaxiService $ServiceName
+        if ($descriptionChanged) { Set-Service -Name $ServiceName -Description ([string]$previousDescription) }
         foreach ($relative in $incoming | Where-Object { $owned -notcontains $_ }) { $path = Assert-OwnedPath $InstallDirectory $relative; if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force } }
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $backup 'program') -File -Recurse -Force) {
             $relative = $file.FullName.Substring((Join-Path $backup 'program').Length + 1)

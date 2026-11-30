@@ -41,6 +41,7 @@ public static partial class OptionsLoader
         var o = new TaxiOptions
         {
             ConfigPath = path,
+            Ui = UiOptions.Load(c),
             LogLevel = Value("logging:level", defaults.LogLevel),
             FileLog = new() { Enabled = Boolean("logging:file_enabled", defaults.FileLog.Enabled), Directory = Folder("logging:directory", defaults.FileLog.Directory),
                 MaxFiles = Number("logging:max_files", defaults.FileLog.MaxFiles, 1, 20), MaxMiB = Number("logging:max_mib", defaults.FileLog.MaxMiB, 1, 100) },
@@ -80,6 +81,7 @@ public static partial class OptionsLoader
 
     public static void Validate(TaxiOptions o)
     {
+        o.Ui.Validate();
         foreach(var d in o.Destinations.Where(d=>d.UseCustomCredentials))
         { Security.DestinationAccess.Share(d.Path); if(string.IsNullOrWhiteSpace(d.Username) || d.Username.Length > 256 || d.Username.Any(char.IsControl)) throw new InvalidDataException("Custom destination credentials require a username of 1–256 characters without control characters."); }
         foreach(var group in o.Destinations.Where(d=>d.Path.StartsWith(@"\\",StringComparison.Ordinal)).GroupBy(d=>Security.DestinationAccess.Share(d.Path).Split('\\',StringSplitOptions.RemoveEmptyEntries)[0],StringComparer.OrdinalIgnoreCase))

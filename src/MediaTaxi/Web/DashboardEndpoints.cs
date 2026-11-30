@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MediaTaxi.Configuration;
 using MediaTaxi.Domain;
 
 namespace MediaTaxi.Web;
@@ -8,8 +9,9 @@ public static class DashboardEndpoints
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public static void Map(WebApplication app, IApplicationView view)
+    public static void Map(WebApplication app, IApplicationView view, UiOptions? ui = null)
     {
+        var presentation = ui ?? new UiOptions();
         app.UseStaticFiles(new StaticFileOptions
         {
             OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
@@ -41,6 +43,11 @@ public static class DashboardEndpoints
         {
             NoCache(context);
             return Results.Json(view.GetStatistics(), JsonOptions);
+        });
+        app.MapGet("/api/ui", (HttpContext context) =>
+        {
+            NoCache(context);
+            return Results.Json(presentation, JsonOptions);
         });
         app.MapGet("/api/events", context => StreamEventsAsync(context, view));
         app.MapGet("/health/live", () => Results.Json(new { status = "live" }, JsonOptions));

@@ -11,6 +11,7 @@ public sealed class TaxiOptions
     public List<string> Warnings { get; set; } = [];
     public TimingOptions Timing { get; set; } = new();
     public WebOptions Web { get; set; } = new();
+    public UiOptions Ui { get; set; } = new();
     public List<DestinationOptions> Destinations { get; set; } = [];
     public FileLogOptions FileLog { get; set; } = new();
     public string LogLevel { get; set; } = "Information";

@@ -1,11 +1,11 @@
-// Frozen from the approved dashboard preview. No ingest, network or configuration work.
+// Approved dashboard defaults; runtime settings are read-only presentation data.
 export const brandMotion = Object.freeze({
   duration: 4, interval: 20, tailLength: 48, startIntensity: 1, endIntensity: 25,
   height: 23, tailFadeSeconds: .5, initialDelayMs: 700
 });
 const outline = "M1231,14 L2052,14 L2081,20 L2103,32 L2121,49 L2132,67 L2139,89 L2140,310 L2136,326 L2129,342 L2110,365 L2084,380 L2057,386 L93,385 L69,378 L43,361 L27,340 L17,314 L16,90 L21,72 L37,46 L59,28 L85,18 Z";
 
-export function startBrandAnimation(host) {
+export function startBrandAnimation(host, settings = brandMotion) {
   const doc = host.ownerDocument;
   const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "brand-motion"); svg.setAttribute("viewBox", "0 0 2155 399"); svg.setAttribute("aria-hidden", "true");
@@ -33,19 +33,21 @@ export function startBrandAnimation(host) {
   });
   host.append(svg);
   const length = path.getTotalLength();
-  const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let frame = 0, timer = 0, started = 0, disposed = false;
-  const eligible = () => !disposed && !doc.hidden && !motion.matches;
+  // This operator-approved, occasional branding effect also runs on broadcast
+  // hosts whose Windows visual effects are disabled. Never change OS settings.
+  const eligible = () => !disposed && !doc.hidden;
   function hide() { dot.style.opacity = "0"; trail.style.opacity = "0"; }
   function suspend() { cancelAnimationFrame(frame); clearTimeout(timer); frame = timer = 0; hide(); }
   function intensity(progress) {
-    const value = brandMotion.startIntensity + (brandMotion.endIntensity - brandMotion.startIntensity) * progress;
+    const value = settings.startIntensity + (settings.endIntensity - settings.startIntensity) * progress;
     const bloom = Math.sqrt(Math.max(1, value / 1.5));
     halo.setAttribute("r", String(68 * bloom)); bloomBlur.setAttribute("stdDeviation", String(25 * bloom));
     halo.style.opacity = String(Math.min(1, value * (.7 + .08 * Math.sin(progress * Math.PI * 2))));
   }
   function drawTail(distance, opacity) {
-    const tailLength = brandMotion.tailLength * 399 / brandMotion.height;
+    const tailLength = settings.tailLength * 399 / settings.height;
+    if (tailLength === 0) { trail.style.opacity = "0"; return; }
     segments.forEach((line, i) => {
       const fraction = i / segments.length;
       const near = distance - fraction * tailLength, far = distance - (i + 1) / segments.length * tailLength;
@@ -61,34 +63,61 @@ export function startBrandAnimation(host) {
   }
   function tick(now) {
     if (!eligible()) { suspend(); return; }
-    const elapsed = (now - started) / 1000, progress = Math.min(1, elapsed / brandMotion.duration);
+    const elapsed = (now - started) / 1000, progress = Math.min(1, elapsed / settings.duration);
     const point = path.getPointAtLength(progress * length);
     dot.setAttribute("transform", `translate(${point.x},${point.y})`);
     dot.style.opacity = String(Math.min(1, progress * 18, (1 - progress) * 18));
     const shimmer = .94 + .06 * Math.sin(progress * Math.PI * 2);
     sparkle.setAttribute("transform", `rotate(${12 + 12 * progress}) scale(${shimmer})`);
     intensity(progress);
-    const tailFade = elapsed <= brandMotion.duration ? Math.min(1, elapsed / .12)
-      : Math.pow(Math.max(0, 1 - (elapsed - brandMotion.duration) / brandMotion.tailFadeSeconds), 1.4);
+    const tailFade = elapsed <= settings.duration ? Math.min(1, elapsed / .12)
+      : Math.pow(Math.max(0, 1 - (elapsed - settings.duration) / settings.tailFadeSeconds), 1.4);
     drawTail(progress * length, tailFade);
-    if (elapsed < brandMotion.duration + brandMotion.tailFadeSeconds) frame = requestAnimationFrame(tick);
+    if (elapsed < settings.duration + settings.tailFadeSeconds) frame = requestAnimationFrame(tick);
     else {
       frame = 0; hide();
-      timer = setTimeout(play, (brandMotion.interval - brandMotion.duration - brandMotion.tailFadeSeconds) * 1000);
+      timer = setTimeout(play, (settings.interval - settings.duration - settings.tailFadeSeconds) * 1000);
     }
   }
   function play() { if (eligible()) { started = performance.now(); frame = requestAnimationFrame(tick); } }
-  function resume() { suspend(); if (eligible()) timer = setTimeout(play, brandMotion.initialDelayMs); }
+  function resume() { suspend(); if (eligible()) timer = setTimeout(play, settings.initialDelayMs); }
   function pageShown(event) { if (event.persisted) resume(); }
-  doc.addEventListener("visibilitychange", resume); motion.addEventListener("change", resume);
+  doc.addEventListener("visibilitychange", resume);
   window.addEventListener("pagehide", suspend); window.addEventListener("pageshow", pageShown);
   resume();
   return () => {
     disposed = true; suspend(); svg.remove();
-    doc.removeEventListener("visibilitychange", resume); motion.removeEventListener("change", resume);
+    doc.removeEventListener("visibilitychange", resume);
     window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", pageShown);
   };
 }
 
+// Reload after the service's existing SSE connection returns. Unchanged options
+// do not restart the lap; failed/out-of-order responses retain the last good view.
+export function connectBrandAnimation(host, request = globalThis.fetch) {
+  let dispose, signature = "", generation = 0, closed = false;
+  async function refresh() {
+    const current = ++generation;
+    try {
+      const response = await request("/api/ui", { cache: "no-store" });
+      if (!response.ok) return;
+      const value = await response.json();
+      const entries = [["durationSeconds", 1, 60], ["intervalSeconds", 2, 3600], ["tailLengthPx", 0, 80], ["startIntensity", 0, 25], ["endIntensity", 0, 25]];
+      if (typeof value.animationEnabled !== "boolean" || entries.some(([key, min, max]) => !Number.isFinite(value[key]) || value[key] < min || value[key] > max)
+          || value.intervalSeconds < value.durationSeconds + brandMotion.tailFadeSeconds) return;
+      if (closed || current !== generation) return;
+      const next = JSON.stringify(value);
+      if (next === signature) return;
+      dispose?.(); dispose = undefined; signature = next;
+      if (value.animationEnabled) dispose = startBrandAnimation(host, { ...brandMotion, duration: value.durationSeconds, interval: value.intervalSeconds,
+        tailLength: value.tailLengthPx, startIntensity: value.startIntensity, endIntensity: value.endIntensity });
+    } catch { /* Keep the logo static (or retain the last settings) while offline. */ }
+  }
+  function connected(event) { if (event.detail) void refresh(); }
+  window.addEventListener("taxi-connection", connected);
+  void refresh();
+  return () => { closed = true; generation++; dispose?.(); window.removeEventListener("taxi-connection", connected); };
+}
+
 const host = globalThis.document?.querySelector(".brand");
-if (host) startBrandAnimation(host);
+if (host) connectBrandAnimation(host);
