@@ -6,8 +6,14 @@
     <AssemblyName>MediaTaxi</AssemblyName>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>MediaTaxi.Desktop</RootNamespace>
+    <ApplicationIcon>../../assets/branding/media-taxi.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../assets/branding/favicon.ico" Link="wwwroot/favicon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/branding/media-taxi-logo.png" Link="wwwroot/brand/media-taxi-logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/branding/png/*.png" Link="wwwroot/brand/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../assets/branding/media-taxi.ico" LogicalName="MediaTaxi.Branding.media-taxi.ico" />
+    <EmbeddedResource Include="../../assets/branding/png/*.png" LogicalName="MediaTaxi.Branding.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="MediaTaxi.Windows.Tests" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.1" />
     <ProjectReference Include="../MediaTaxi/MediaTaxi.csproj" />

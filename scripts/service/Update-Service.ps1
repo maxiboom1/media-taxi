@@ -11,22 +11,24 @@ Import-Module (Join-Path $PSScriptRoot 'ServiceTools.psm1') -Force
 Assert-Administrator
 $InstallDirectory = Resolve-FullPath $InstallDirectory
 $Package = Resolve-FullPath $Package
-if (-not $ConfigPath) { $ConfigPath = Join-Path $InstallDirectory 'media-taxi.ini' }
+if (-not $ConfigPath) { $ConfigPath = Get-TaxiConfigurationPath $InstallDirectory $ServiceName }
 $ConfigPath = Resolve-FullPath $ConfigPath
 if ($ServiceName -notmatch '^[A-Za-z0-9_.-]{1,80}$') { throw 'Invalid service name.' }
 
 # Execute a copied script/module outside the tree whose files will be replaced.
 if ($PSCommandPath.StartsWith($InstallDirectory.TrimEnd('\','/') + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    $launcher = Join-Path ([IO.Path]::GetTempPath()) ('MediaTaxi-updater-' + [Guid]::NewGuid().ToString('N'))
+    $launcherRoot = Join-Path (Get-TaxiUpdateRoot $InstallDirectory $ConfigPath) 'UpdateStaging'
+    $launcher = Join-Path $launcherRoot ('launcher-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $launcher | Out-Null
     Copy-Item -LiteralPath $PSCommandPath,(Join-Path $PSScriptRoot 'ServiceTools.psm1') -Destination $launcher
     try { & (Join-Path $launcher 'Update-Service.ps1') -Package $Package -InstallDirectory $InstallDirectory -ConfigPath $ConfigPath -ServiceName $ServiceName }
-    finally { $safeLauncher = Assert-OwnedPath ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileName($launcher)); Remove-Module ServiceTools -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $safeLauncher -Recurse -Force }
+    finally { $safeLauncher = Assert-OwnedPath $launcherRoot ([IO.Path]::GetFileName($launcher)); Remove-Module ServiceTools -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $safeLauncher -Recurse -Force }
     return
 }
 
-$staging = Join-Path ([IO.Path]::GetTempPath()) ('MediaTaxi-package-' + [Guid]::NewGuid().ToString('N'))
-$backupRoot = Join-Path $env:ProgramData ('MediaTaxi\UpdateBackups\' + $ServiceName)
+$stagingRoot = Join-Path (Get-TaxiUpdateRoot $InstallDirectory $ConfigPath) 'UpdateStaging'
+$staging = Join-Path $stagingRoot ('package-' + [Guid]::NewGuid().ToString('N'))
+$backupRoot = Join-Path (Get-TaxiUpdateRoot $InstallDirectory $ConfigPath) ('UpdateBackups\' + $ServiceName)
 New-Item -ItemType Directory -Path $staging,$backupRoot -Force | Out-Null
 $updateLock = [IO.FileStream]::new((Join-Path $backupRoot 'update.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $backup = Join-Path $backupRoot ([DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N'))
@@ -124,5 +126,5 @@ try {
     throw $failure
 } finally {
     if ($stateLock) { $stateLock.Dispose() }; if ($workLock) { $workLock.Dispose() }; $updateLock.Dispose()
-    if (Test-Path -LiteralPath $staging) { $safeStaging = Assert-OwnedPath ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileName($staging)); Remove-Item -LiteralPath $safeStaging -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { $safeStaging = Assert-OwnedPath $stagingRoot ([IO.Path]::GetFileName($staging)); Remove-Item -LiteralPath $safeStaging -Recurse -Force }
 }

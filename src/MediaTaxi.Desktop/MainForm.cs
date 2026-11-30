@@ -13,13 +13,14 @@ internal sealed class MainForm : Form
     private readonly StatusPanel status;
     private readonly NotifyIcon tray;
     private readonly ApplicationFooter footer;
+    private Icon windowBrand = BrandAssets.LoadIcon(32), trayBrand = BrandAssets.LoadIcon(16);
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
     private bool operation, allowClose, notified;
     private string? displayedHash;
     public MainForm(string configPath, ActivityFeed activity, string? initialError)
     {
         this.configPath = configPath; this.activity = activity; runtime = new(configPath, activity);
-        Text = "Media Taxi Ingest " + AppVersion.Current; Icon = SystemIcons.Application;
+        Text = "Media Taxi Ingest " + AppVersion.Current; Icon = windowBrand;
         AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9); Size = new Size(1100, 720); MinimumSize = new Size(800, 550);
         StartPosition = FormStartPosition.CenterScreen;
         var tabs = new TabControl { Dock = DockStyle.Fill, AccessibleName = "Administration tabs" };
@@ -37,11 +38,13 @@ internal sealed class MainForm : Form
         menu.Items.Add("Open Media Taxi", null, (_, _) => Restore());
         menu.Items.Add("Open Dashboard", null, (_, _) => ShellActions.Dashboard(runtime.ActiveOptions));
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
-        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Media Taxi — Starting", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = trayBrand, Text = "Media Taxi — Starting", ContextMenuStrip = menu, Visible = true };
+        DpiChanged += (_, e) => UpdateBrandingDpi(e.DeviceDpiNew);
         tray.DoubleClick += (_, _) => Restore();
         timer.Tick += (_, _) => RefreshStatus();
         Shown += async (_, _) =>
         {
+            UpdateBrandingDpi(DeviceDpi);
             var area = Screen.FromControl(this).WorkingArea; Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
             await settings.ReloadAsync(); timer.Start();
             if (initialError is null) runtime.Start();
@@ -61,6 +64,20 @@ internal sealed class MainForm : Form
             else await ExitAsync(confirm: e.CloseReason != CloseReason.WindowsShutDown);
         };
         FormClosed += (_, _) => { timer.Stop(); timer.Dispose(); runtime.Dispose(); tray.Visible = false; tray.Dispose(); menu.Dispose(); };
+    }
+    private void UpdateBrandingDpi(int dpi)
+    {
+        var nextWindow = BrandAssets.LoadIcon(BrandAssets.Pixels(32, dpi));
+        var nextTray = BrandAssets.LoadIcon(BrandAssets.Pixels(16, dpi));
+        Icon = nextWindow; tray.Icon = nextTray;
+        windowBrand.Dispose(); trayBrand.Dispose(); windowBrand = nextWindow; trayBrand = nextTray;
+        footer.UpdateBrandingDpi(dpi);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        // A form can also be disposed without ever having been shown.
+        if (disposing) { tray.Visible = false; tray.Dispose(); windowBrand.Dispose(); trayBrand.Dispose(); }
+        base.Dispose(disposing);
     }
     private void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
     public void RestoreWindow() => Restore();

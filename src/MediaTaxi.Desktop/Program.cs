@@ -8,6 +8,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Any(arg => arg is "--prepare-production" or "--finish-production" or "--abort-production")) return ProductionConfiguration.Run(args);
         if (args.Contains("--version")) { Console.WriteLine("Media Taxi " + AppVersion.Current); return 0; }
         var index = Array.IndexOf(args, "--config");
         var path = Path.Combine(AppContext.BaseDirectory, "media-taxi.ini");

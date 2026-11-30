@@ -63,6 +63,20 @@ public sealed class WebEndpointTests
     }
 
     [Fact]
+    public async Task PackagedBrandAssetsAreServedWithImageTypesAndNoCache()
+    {
+        await using var host = await TestWebHost.StartAsync();
+        foreach(var (file,type) in new[]{("favicon.ico","image/x-icon"),("brand/media-taxi-logo.png","image/png")})
+        {
+            using var response=await host.Client.GetAsync("/"+file+"?v=1.0.3");
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal(type,response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("no-cache",response.Headers.CacheControl?.ToString());
+            var expected=await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory,"wwwroot",file));
+            Assert.Equal(expected,await response.Content.ReadAsByteArrayAsync());
+        }
+    }
+
+    [Fact]
     public async Task ServerSentEventsDeliverInitialRevisionAndLaterChanges()
     {
         await using var host = await TestWebHost.StartAsync();
@@ -90,6 +104,11 @@ public sealed class WebEndpointTests
             await File.WriteAllTextAsync(Path.Combine(root, "index.html"), "activity");
             await File.WriteAllTextAsync(Path.Combine(root, "system.html"), "system");
             await File.WriteAllTextAsync(Path.Combine(root, "styles.css"), "body{}");
+            Directory.CreateDirectory(Path.Combine(root,"brand"));
+            File.Copy(Path.Combine(AppContext.BaseDirectory,"wwwroot/favicon.ico"),Path.Combine(root,"favicon.ico"));
+            File.Copy(Path.Combine(AppContext.BaseDirectory,"wwwroot/brand/media-taxi-logo.png"),Path.Combine(root,"brand/media-taxi-logo.png"));
+            foreach(var size in new[]{28,64,96})
+            { var name=$"media-taxi-icon-{size}.png";File.Copy(Path.Combine(AppContext.BaseDirectory,"wwwroot/brand",name),Path.Combine(root,"brand",name)); }
             var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { WebRootPath = root });
             builder.Logging.ClearProviders();
             builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");

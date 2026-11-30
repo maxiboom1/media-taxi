@@ -36,6 +36,8 @@ function Assert-ActivePaths([string]$Ini) {
         if ($line -notmatch '^\s*([^;#=]+?)\s*=\s*(.*?)\s*$') { continue }
         $key = $Matches[1]; $value = $Matches[2]
         if ($section -ine 'folders' -and -not ($section -ieq 'media' -and $key -in @('ffmpeg','ffprobe')) -and -not ($section -like 'destinations:*' -and $key -ieq 'path')) { continue }
+        # A disabled destination draft may have no path; it references no artifact.
+        if ($section -like 'destinations:*' -and [string]::IsNullOrWhiteSpace($value)) { continue }
         $resolved = [IO.Path]::GetFullPath($value, [IO.Path]::GetDirectoryName($Ini))
         if ($resolved.StartsWith($artifactRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { [void](Assert-ChildPath $resolved $current) }
     }
@@ -69,10 +71,13 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 & $DotnetPath publish (Join-Path $projectRoot 'src\MediaTaxi.Service\MediaTaxi.Service.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'Service publish failed' }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts/service') -Destination (Join-Path $stage 'service') -Recurse
-foreach ($required in @('MediaTaxi.exe','MediaTaxi.Service.exe','MediaTaxi.Runtime.dll','System.Windows.Forms.dll','service/Install-Service.ps1','service/Update-Service.ps1','service/Uninstall-Service.ps1','wwwroot/index.html','wwwroot/system.html','wwwroot/styles.css','wwwroot/app.js','wwwroot/system.js','wwwroot/common.js','wwwroot/shell.js','wwwroot/indicators.js','wwwroot/tooltip.js')) {
+foreach ($required in @('MediaTaxi.exe','MediaTaxi.Service.exe','MediaTaxi.Runtime.dll','System.Windows.Forms.dll','service/Install-Service.ps1','service/Update-Service.ps1','service/Uninstall-Service.ps1','service/Move-ToProgramFiles.ps1','wwwroot/index.html','wwwroot/system.html','wwwroot/styles.css','wwwroot/app.js','wwwroot/system.js','wwwroot/common.js','wwwroot/shell.js','wwwroot/indicators.js','wwwroot/tooltip.js','wwwroot/favicon.ico','wwwroot/brand/media-taxi-logo.png','wwwroot/brand/media-taxi-icon-28.png','wwwroot/brand/media-taxi-icon-64.png','wwwroot/brand/media-taxi-icon-96.png')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) { throw "Incomplete desktop package: missing $required" }
 }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md'),(Join-Path $projectRoot 'VERSION') -Destination $stage
+# The packaged README's wordmark is also an owned program asset, not a local reference ZIP.
+New-Item -ItemType Directory -Path (Join-Path $stage 'assets/branding') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot 'assets/branding/media-taxi-logo.png') -Destination (Join-Path $stage 'assets/branding')
 Copy-Item -LiteralPath (Join-Path $stage 'media-taxi.example.ini') -Destination (Join-Path $stage 'media-taxi.ini')
 if (-not $MediaToolsDirectory) {
     $candidate = Join-Path $projectRoot '.tools\media'

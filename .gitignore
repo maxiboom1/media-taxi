@@ -47,3 +47,6 @@ documents/
 research/
 prompt history/
 *.eml
+
+# Original brand delivery and placement references stay local; curated assets are published.
+logo set/

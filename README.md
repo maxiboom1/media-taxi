@@ -1,6 +1,8 @@
 # Media Taxi
 
-**1.0.2 · Windows x64 broadcast ingest · 2026-11-30**
+<img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
+
+**1.0.3 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -59,9 +61,19 @@ Save validates the draft using the runtime configuration parser, preserves comme
 
 Restart resolves unsaved edits, validates the saved INI and asks for confirmation. It stops/starts **the Windows service** through Service Control Manager, leaving the GUI open to reconnect. The installer grants the selected operator query/start/stop rights without permission to change the service executable/account; routine Restart needs no UAC prompt. Stop cancels owned work, flushes state and releases locks. The client waits for service/process termination before starting replacement. Interrupted stages follow existing source-generation/recovery rules; completed successful/failed destination attempts are never repeated. A stop that cannot finish blocks replacement. Changing folders/state does not migrate media or a ledger automatically. Failed configuration/runtime startup leaves the service management channel and GUI available for correction.
 
-X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit resolves the draft and closes only the administration client. Stop background processing explicitly through Windows Services or administrator `Stop-Service MediaTaxi`. No new logo is included.
+X hides the window and retains its unsaved draft. The tray menu provides Open Media Taxi, Open Dashboard and Exit; double-click or repeated launch restores the existing window. Exit resolves the draft and closes only the administration client. Stop background processing explicitly through Windows Services or administrator `Stop-Service MediaTaxi`. The approved branding appears in the footer, title bar and tray.
 
 `--config PATH`, `--version` and `--validate-config` remain available. Version/validation checks exit without opening a window or starting ingest; automation should launch them with captured stdout/stderr and wait for the exit code, as the publish script does for the GUI executable.
+
+## Approved branding
+
+The curated user-approved raster artwork lives in `assets/branding/`. PNG and ICO bytes are preserved from the approved delivery: no redraw, recoloring, stretching or generated replacements. The original brand ZIP, conversation instructions and placement mockups remain local and excluded from Git/distribution.
+
+Activity and System use the approved **full horizontal wordmark**, fitting a **151 × 28 CSS pixel** box, vertically centered **8 px** before the existing Media Taxi Ingest heading. The original high-resolution image preserves transparency and proportions on high-density screens. Both pages reference the supplied **16/32/48 px favicon**, with a branding-revision query to refresh browser caches. Static image dimensions prevent header movement while images load, and the adjacent heading remains the accessible name.
+
+The Windows footer places the compact symbol at **24 × 24 logical pixels**, vertically centered **8 px** before status/uptime. Embedded resources select the nearest supplied resolution at or above the rendered DPI size, refresh on DPI changes and release old images/icons. The existing footer height, restart message and Save/Reload/Restart/Exit layout remain intact. The supplied nine-frame ICO brands both executables, the title bar/taskbar and the tray; normal executable-based shortcuts inherit the application icon. The coral tray mark is static branding, with existing tooltip/menu behavior. There is no new Windows header band, About screen or logo animation. The full horizontal wordmark is used in this README with its aspect ratio preserved.
+
+Branding is independent of the current working directory and INI location. Web assets are served only from the application web root, with the existing cache headers; API responses, file processing, authentication and service behavior are unchanged. The clean ZIP includes the images used by its README and both interfaces, but no reference ZIP, mockups or private runtime files.
 
 ## Destination share credentials
 
@@ -84,11 +96,31 @@ Install once from the stable deployment directory. Updates replace files at that
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -Package 'C:\Downloads\media-taxi-current.zip'
 # Optional explicit target when launched elsewhere:
-# -InstallDirectory 'C:\Broadcast\MediaTaxi' -ConfigPath 'C:\Broadcast\MediaTaxi\media-taxi.ini'
+# -InstallDirectory 'C:\Program Files\Media Taxi Ingest' -ConfigPath 'C:\ProgramData\Media Taxi Ingest\media-taxi.ini'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Uninstall-Service.ps1
 ```
 
-The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `%ProgramData%\MediaTaxi\UpdateBackups\MediaTaxi`. Only the latest successful rollback backup is retained outside `artifacts`. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. On failure after replacement, program files are restored; the live ledger is never rolled back, because the new runtime may have already processed media. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
+The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `UpdateBackups/MediaTaxi` beside the active INI. Temporary updater files use `UpdateStaging` beside that INI. Only the latest successful rollback backup is retained. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. On failure after replacement, program files are restored; the live ledger is never rolled back, because the new runtime may have already processed media. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
+
+### Program Files production deployment
+
+The installed layout is **`C:\Program Files\Media Taxi Ingest`** for executables, embedded branding, dashboard assets, service scripts and bundled FFmpeg/ffprobe, and **`C:\ProgramData\Media Taxi Ingest`** for `media-taxi.ini`, `runtime/state`, `runtime/work`, `runtime/logs`, installation backup and future update backups/staging. Program Files retains normal Windows protection. The writable data directory grants the existing service/operator account Modify and administrators/SYSTEM Full control. EditShare sources/destinations/proxies remain at their configured external locations. The running installation has no Desktop/project-folder dependency.
+
+After publishing the current build, run the one-time relocation in **administrator Windows PowerShell under the existing service/operator account**:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\service\Move-ToProgramFiles.ps1'
+```
+
+The source defaults to the folder containing that script's parent; custom source/program/data folders are available through `-SourceDirectory`, `-InstallDirectory` and `-DataDirectory`. Both targets must be new, separate directories. The script verifies owned program hashes, prepares a comment-preserving INI, copies protected credentials directly between their old/new Windows Credential Manager scopes without printing/exporting passwords, closes the GUI cooperatively, stops the service and locks the old state/cache. Temporary media must have drained before moving; a nonempty cache is retained and blocks relocation. SQLite and existing log files are copied while stopped. The service command is changed to the Program Files executable and ProgramData INI without reinstalling or changing its account/startup policy. A Start-menu **Media Taxi Ingest** shortcut opens the installed client; it discovers the active ProgramData INI from service registration.
+
+The original files are retained as a precaution, and are no longer required after successful relocation. The script removes the old credential copies only after new-runtime startup is confirmed (or registration is updated for a previously stopped service). Failures before replacement startup preserve the old configuration/credentials and restore the original service when necessary. Once new startup is attempted, the new ledger/location remains authoritative; there is no automatic switch to an older Desktop ledger. Inspect the reported error/new installation rather than restarting an obsolete source copy. Administrative relocation and before-login operation still require operator acceptance on the actual machine.
+
+Subsequent updates require no reinstall and use the registered ProgramData INI automatically:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Program Files\Media Taxi Ingest\service\Update-Service.ps1' -Package 'C:\ProgramData\Media Taxi Ingest\Updates\media-taxi-current.zip'
+```
 
 The service executable also supports `--status` (local management JSON), `--version`, `--validate-config`, `--config PATH` and `--service-name NAME` (default MediaTaxi; isolated tests use a separate name). Normal production operation is through SCM. Running the host directly is reserved for isolated development tests, not a second production engine. Service/GUI binaries are self-contained. Windows Event Viewer supplies host-level startup/crash diagnostics; normal activity retains the existing bounded live feed and configured file logs.
 
@@ -352,6 +384,14 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.3 — 2026-11-30
+
+- Apply the approved full wordmark to both web headers and README, with matching favicon, Windows footer symbol, title bar/taskbar, executable resources and notification-area tray.
+- Preserve artwork bytes and transparency, fixed header/footer geometry and existing navigation/status behavior. Support high-density web images and Windows DPI changes with embedded resource ownership/disposal.
+- Extend package checks and branding tests for static image responses, executable ICO frames, 100/125/150/200% footer layout and existing dashboard updates. Preserve settings, state and protected credentials; no media workflow changes or test publications.
+- Add one-time Program Files/ProgramData relocation with protected credential scope transfer, preserved SQLite/logs/service account, independent bundled tools and a Start-menu shortcut. Resolve future update configuration from service registration and keep update staging/backups beside the ProgramData INI. Accept empty paths on disabled destination drafts during development publication.
+- Validation covers Windows UI/resources and protected configuration relocation, HTTP image responses, dashboard rendering/live updates, and deployment/update failure safety. DPI geometry is exercised at 100/125/150/200%; it does not change the machine's Windows display settings.
 
 ### 1.0.2 — 2026-11-30
 

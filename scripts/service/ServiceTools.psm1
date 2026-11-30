@@ -6,6 +6,22 @@ function Assert-Administrator {
     if (-not ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this script in an elevated PowerShell window.' }
 }
 function Resolve-FullPath([string]$Path) { return [IO.Path]::GetFullPath($Path) }
+function Get-TaxiConfigurationPath([string]$Directory, [string]$Name) {
+    $registration = Get-CimInstance Win32_Service -Filter ("Name='" + $Name.Replace("'","''") + "'")
+    if ($registration -and $registration.PathName.StartsWith(('"' + (Join-Path $Directory 'MediaTaxi.Service.exe') + '" '),[StringComparison]::OrdinalIgnoreCase) -and $registration.PathName -match '(?:^|\s)--config\s+"([^"]+)"') { return $Matches[1] }
+    return Join-Path $Directory 'media-taxi.ini'
+}
+function Get-TaxiUpdateRoot([string]$Directory, [string]$Ini) {
+    $data = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Ini))
+    $program = [IO.Path]::GetFullPath($Directory).TrimEnd('\','/')
+    if ($data -ieq $program -or $data.StartsWith($program+'\',[StringComparison]::OrdinalIgnoreCase)) { return Join-Path $env:ProgramData 'Media Taxi Ingest' }
+    return $data
+}
+function New-TaxiStartMenuShortcut([string]$Executable) {
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Media Taxi Ingest.lnk'))
+    $shortcut.TargetPath = $Executable; $shortcut.WorkingDirectory = [IO.Path]::GetDirectoryName($Executable); $shortcut.IconLocation = $Executable+',0'; $shortcut.Save()
+}
 function Resolve-IniPath([string]$Ini, [string]$Value) {
     if ([IO.Path]::IsPathRooted($Value)) { return [IO.Path]::GetFullPath($Value) }
     return [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetDirectoryName($Ini)) $Value))
