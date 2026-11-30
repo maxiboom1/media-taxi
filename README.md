@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.5 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.6 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -107,9 +107,7 @@ The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), an
 Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Failed updates restore the previous description alongside the program files; service identity, startup type and permissions remain intact.
 
 ```text
-Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.
-
-I/O Systems Media Taxi Ingest Service. Ver 1.0.5
+I/O Systems Media Taxi Ingest Service. Ver 1.0.6
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -408,6 +406,11 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.6 — 2026-11-30
+
+- Shorten the Windows service description to exactly `I/O Systems Media Taxi Ingest Service. Ver 1.0.6`, retaining the installed version substitution for installation and updates. No other behavior changes.
+- Tests were not run, as requested by the operator.
 
 ### 1.0.5 — 2026-11-30
 

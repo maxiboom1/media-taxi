@@ -69,7 +69,7 @@ public sealed class WebEndpointTests
         await using var host = await TestWebHost.StartAsync();
         foreach(var (file,type) in new[]{("favicon.ico","image/x-icon"),("brand/media-taxi-logo.png","image/png")})
         {
-            using var response=await host.Client.GetAsync("/"+file+"?v=1.0.5");
+            using var response=await host.Client.GetAsync("/"+file+"?v=1.0.6");
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal(type,response.Content.Headers.ContentType?.MediaType);
             Assert.Equal("no-cache",response.Headers.CacheControl?.ToString());
             var expected=await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory,"wwwroot",file));

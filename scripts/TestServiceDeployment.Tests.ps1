@@ -5,13 +5,13 @@ Import-Module (Join-Path $PSScriptRoot 'service/ServiceTools.psm1') -Force -Disa
 $updateScript = Join-Path $PSScriptRoot 'service/Update-Service.ps1'
 
 Describe 'Versioned service description' {
-    It 'uses the operator text with a blank line and the supplied version' {
-        (Get-TaxiServiceDescription '1.0.5') | Should Be "Broadcast ingest, Tria delivery and newsroom proxies. GUI may be closed.`r`n`r`nI/O Systems Media Taxi Ingest Service. Ver 1.0.5"
+    It 'uses only the operator service name and supplied version' {
+        (Get-TaxiServiceDescription '1.0.6') | Should Be "I/O Systems Media Taxi Ingest Service. Ver 1.0.6"
         (Get-TaxiServiceDescription '2.3.4') | Should Match 'Ver 2\.3\.4$'
     }
     It 'rejects missing or invalid versions' {
         { Get-TaxiServiceDescription '' } | Should Throw
-        { Get-TaxiServiceDescription "1.0.5`nother" } | Should Throw
+        { Get-TaxiServiceDescription "1.0.6`nother" } | Should Throw
     }
 }
 
