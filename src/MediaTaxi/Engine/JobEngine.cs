@@ -52,17 +52,19 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private DateTimeOffset sourceScanStarted;
     private readonly TimeProvider healthClock;
     private readonly Security.IDestinationAccess destinationAccess;
+    private readonly Action<string, string, string> cleanupDestinationPartial;
     private readonly ConcurrentQueue<string> invalidFolders = new();
     private bool storageRecoveryPending = true;
     private DateTimeOffset? storageOutage;
     private int disposed;
 
     public JobEngine(TaxiOptions options, JobStore store, IMediaService media, InventoryService inventory, ILogger<JobEngine> logger,
-        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null, TimeProvider? healthClock = null)
+        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null, TimeProvider? healthClock = null, Action<string, string, string>? partialCleanupOverride = null)
     {
         this.options = options; this.store = store; this.media = media; this.inventory = inventory; this.logger = logger;
         this.healthClock = healthClock ?? TimeProvider.System;
         destinationAccess = new Security.DestinationAccess(options);
+        cleanupDestinationPartial = partialCleanupOverride ?? DestinationPartialCleanup.Remove;
         this.activity = activity; destinationNames = options.Destinations.ToDictionary(d => d.Id, d => d.Name);
         scanSources = scanOverride ?? new FolderScanner(options).Scan;
         probeFolder = folderProbeOverride ?? FolderAccess.Check;
@@ -282,8 +284,9 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             if (jobs.Values.Any(j => !j.Retiring && string.Equals(j.MoveTarget, f.Path, StringComparison.OrdinalIgnoreCase) &&
                 files.Any(source => SameSourceGeneration(j, source)))) continue;
             // Our archive move may finish after Watch was enumerated. Its stale
-            // path is not another arrival; this never authorizes retirement.
-            if (jobs.Values.Any(j => j.Location != SourceLocation.Watch && j.WatchedSource is { } original &&
+            // path is not another arrival. Once the old source is absent or retiring,
+            // that historical fingerprint must not suppress a deliberate return.
+            if (jobs.Values.Any(j => !j.Retiring && j.AbsentScans == 0 && j.Location != SourceLocation.Watch && j.WatchedSource is { } original &&
                 string.Equals(original.Path, f.Path, StringComparison.OrdinalIgnoreCase) && original.Size == f.Size &&
                 original.WriteUtc == f.WriteUtc && original.CreatedUtc == f.CreatedUtc)) continue;
             var j = new JobRecord { OriginalName = Path.GetFileName(f.Path), ClipName = Path.GetFileNameWithoutExtension(f.Path), SourcePath = f.Path, Location = f.Location, SourceSize = f.Size, SourceWriteUtc = f.WriteUtc, SourceCreatedUtc = f.CreatedUtc,

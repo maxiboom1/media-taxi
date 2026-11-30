@@ -55,6 +55,7 @@ public sealed class JobRecord
     public Dictionary<string, StageTiming> Timings { get; set; } = [];
     public bool TerminalFailure { get; set; }
     public bool Retiring { get; set; }
+    public bool LocalCleanupCompleted { get; set; }
     public int AbsentScans { get; set; }
     public DateTimeOffset? LastAbsentScanUtc { get; set; }
     public List<DestinationRecord> Destinations { get; set; } = [];

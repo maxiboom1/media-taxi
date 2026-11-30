@@ -238,7 +238,7 @@ public sealed class EngineRecoveryTests
         job.Destinations[0].TempPath = partial; job.Destinations[0].CopyStatus = CopyState.InProgress;
         File.WriteAllText(partial, "interrupted transfer"); fixture.Store.Save(job); File.Delete(job.SourcePath);
         FolderHealth Probe(string id, string path, bool write) => new(id, path, !id.StartsWith("Destination", StringComparison.Ordinal), !id.StartsWith("Destination", StringComparison.Ordinal), null, "Offline test share");
-        using var engine = fixture.CreateEngine(folderProbe: Probe);
+        using var engine = fixture.CreateEngine(folderProbe: Probe, partialCleanup: (_, _, _) => throw new IOException("Offline test share"));
         await fixture.PumpUntilAsync(engine, () => fixture.Store.Load().Any(j => j.Stage == JobStage.CleanupPending));
         Assert.True(File.Exists(partial)); Assert.Single(engine.GetSystem().CleanupPending);
         Assert.Equal(0, fixture.Media.PrepareCalls);
@@ -311,8 +311,8 @@ internal sealed class RecoveryFixture : IDisposable
         Options.Destinations.Add(new() { Id = "tria", Name = "TLV1", Path = Root("tria"), Host = "127.0.0.1" });
         Store = new(Options.Folders.State); inventory = new(Options, NullLogger<InventoryService>.Instance);
     }
-    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null) =>
-        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock);
+    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null, Action<string,string,string>? partialCleanup = null) =>
+        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock, partialCleanupOverride: partialCleanup);
     public JobRecord Seed(string name, SourceLocation location, JobStage stage)
     {
         var root = location == SourceLocation.Watch ? Options.Folders.Watch : location == SourceLocation.Finished ? Options.Folders.Finished : Options.Folders.Failed;

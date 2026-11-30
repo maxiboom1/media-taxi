@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.6 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.7 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -107,7 +107,7 @@ The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), an
 Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Failed updates restore the previous description alongside the program files; service identity, startup type and permissions remain intact.
 
 ```text
-I/O Systems Media Taxi Ingest Service. Ver 1.0.6
+I/O Systems Media Taxi Ingest Service. Ver 1.0.7
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -215,6 +215,12 @@ There is **no 72-hour expiry or 02:00 purge timer**. EditShare owns the nightly 
 Source roots are scanned at the top level. Finished/Failed may be separate children of Watch and are excluded from incoming discovery. Temporary names and reparse points are excluded. A disconnected root, failed enumeration or unknown storage state pauses absence confirmation and cleanup; it never means an empty folder.
 
 Confirmed removal cancels active conversion/proxy work, closes owned handles, removes owned local `.clip`, MP4 and temporary artifacts, and drops the detail row. It never deletes completed Tria files or archived sources. Ownership and source generations protect today's same-named output from yesterday's delayed cleanup. Locked artifacts appear as Cleanup pending in `/admin` and are revisited during housekeeping. Startup observations do not confer ownership of unknown local artifacts.
+
+Moving a processed or rejected MXF back from Finished/Failed into Watch is an intentional **new arrival**, even when its size and timestamps are unchanged. The previous source generation must first be confirmed absent; its successfully deleted local outputs then release their name reservations. Normal filename-conflict protection still applies to existing Finished sources, proxies and Tria clips. Moving a file back does not authorize overwriting an existing server clip.
+
+Destination partial cleanup uses the **persisted original temporary path** and its exact `<clip>.clip.<job-id>.partial` name. Changing a destination folder does not redirect cleanup to the new folder. A deleted parent folder is confirmed through an accessible ancestor; an unavailable drive/share remains Unknown. Completed server files, foreign scratch names and links are retained. One outstanding background metadata/deletion task handles remote retirement work, so blocked SMB calls cannot multiply or hold the ingest scheduler. After verified local cleanup, remote cleanup warnings retain their diagnostic record without reserving local output names or cache capacity. Restart resumes this state without resetting SQLite.
+
+**Do not rebuild the database on every restart.** Watch/Finished/Failed scans and OGP describe current presence; they cannot reconstruct source generations, ownership of proxies/partials, interrupted publication, completed one-time delivery attempts, or rolling counters. SQLite retains those facts while scans reconcile them. Unknown pre-existing proxies are not adopted or deleted merely because their names match.
 
 ## Dashboard and OGP availability
 
@@ -406,6 +412,13 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.7 — 2026-11-30
+
+- Fix stuck retirement after a failed copy to a deleted destination and a subsequent destination-path change. Validate and clean the persisted job-specific temporary path, confirming missing folders through accessible ancestors without reading remote media or touching final clips.
+- Recognize MXFs cut back from Finished/Failed into Watch as new arrivals once the previous source is absent/retiring; retain protection against stale scan entries produced by the application's own archive move.
+- Persist verified local cleanup and release only that generation's name/cache ownership before remote housekeeping. Bound remote cleanup to one outstanding background task so unreachable shares cannot stall new jobs or multiply blocked calls. Preserve the ledger, statistics, one attempt per destination and no automatic resend policy.
+- Add regression coverage for the four-file stuck/restart scenario, returned unchanged fingerprints, changed destinations, foreign/final file retention, and blocked remote cleanup alongside existing recovery, outage, queue and generation checks. Production database/media were not reset for verification.
 
 ### 1.0.6 — 2026-11-30
 

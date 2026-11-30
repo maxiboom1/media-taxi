@@ -70,6 +70,10 @@ public sealed class JobStore : IDisposable
             return command.ExecuteScalar() as string;
         }
     }
+    public void ReleaseClaims(string jobId)
+    {
+        lock (gate) Execute("DELETE FROM artifacts WHERE job_id=$id", ("$id", jobId));
+    }
     public void PruneStatistics(DateTimeOffset? now = null)
     {
         lock (gate) Execute("DELETE FROM statistics WHERE at<$cutoff", ("$cutoff", (now ?? DateTimeOffset.UtcNow).AddHours(-24).ToUnixTimeMilliseconds()));

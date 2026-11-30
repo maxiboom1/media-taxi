@@ -8,6 +8,28 @@ public sealed record CopyMeasurement(DateTimeOffset WriteStartedUtc, double Writ
 
 public static class FileOperations
 {
+    /// <summary>Confirm presence/absence by enumeration; unavailable storage throws instead of pretending a file is absent.</summary>
+    public static bool EntryPresent(string path)
+    {
+        path = Path.GetFullPath(path);
+        var parent = Path.GetDirectoryName(path) ?? throw new IOException("Cannot verify cleanup parent.");
+        try
+        {
+            WorkCache.RejectLink(parent);
+            return Directory.EnumerateFileSystemEntries(parent, Path.GetFileName(path), new EnumerationOptions
+            {
+                IgnoreInaccessible = false, AttributesToSkip = 0, MatchType = MatchType.Simple, MatchCasing = MatchCasing.CaseInsensitive
+            }).Any();
+        }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
+        {
+            // A deleted folder is confirmed through an accessible ancestor. Never
+            // climb above a drive/UNC-share root when storage itself is unavailable.
+            if (string.Equals(parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), Path.GetPathRoot(path)!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) throw;
+            if (EntryPresent(parent)) throw new IOException("Cleanup directory cannot be enumerated; retained its artifacts.", ex);
+            return false;
+        }
+    }
     public static async Task<string> HashAsync(string path, CancellationToken ct)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);

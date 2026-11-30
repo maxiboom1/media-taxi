@@ -23,9 +23,9 @@ class Node {
 const body = new Node("body"), document = new Node("document"), window = new Node("window");
 const html = fs.readFileSync(root + "index.html", "utf8");
 for (const page of [html, fs.readFileSync(root + "system.html", "utf8")]) {
-  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.6"/);
-  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.6" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
-  assert.match(page, /src="\/brand\.js\?v=1\.0\.6"/);
+  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.7"/);
+  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.7" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
+  assert.match(page, /src="\/brand\.js\?v=1\.0\.7"/);
   assert.doesNotMatch(page, /<h1>Media Taxi Ingest<\/h1>/);
 }
 const brandCss = fs.readFileSync(root + "styles.css", "utf8");

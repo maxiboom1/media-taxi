@@ -5,6 +5,8 @@ namespace MediaTaxi.Engine;
 
 public sealed partial class JobEngine
 {
+    private Task<Exception?>? destinationCleanupTask;
+    private string? destinationCleanupJob;
     private async Task RetireAbsentAsync(IReadOnlyList<SourceFile> snapshot, CancellationToken ct)
     {
         List<JobRecord> candidates = [];
@@ -40,27 +42,15 @@ public sealed partial class JobEngine
                     DeleteJob(job);
                     continue;
                 }
-                lock (gate)
+                if (!job.LocalCleanupCompleted) await CleanupLocalArtifactsAsync(job, ct);
+                // Remote housekeeping must not retain a deleted local output's name
+                // reservation and prevent a deliberate new arrival from processing.
+                store.ReleaseClaims(job.Id);
+                if (!RemoveOwnedDestinationPartials(job))
                 {
-                    foreach (var (id, path) in new[] { ("Work", job.ArtifactPath), ("Proxy", job.ProxyPath), ("Work", job.WorkPath) })
-                        if (path is not null && folders.FirstOrDefault(f => f.Id == id) is not { Readable: true, Writable: true })
-                            throw new IOException($"{id} folder is unavailable; owned cleanup is deferred.");
+                    if (job.Stage != JobStage.CleanupPending) Update(job, () => { job.Stage = JobStage.CleanupPending; job.Error = "Destination partial cleanup pending."; });
+                    continue;
                 }
-                if (job.ArtifactPath is not null && store.Owner(job.ArtifactPath) == job.Id && File.Exists(job.ArtifactPath))
-                {
-                    if (!FileOperations.ClipOwned(job.ArtifactPath, job.Id)) throw new IOException("Cleanup ownership mismatch: local clip retained.");
-                    File.Delete(job.ArtifactPath);
-                }
-                if (job.ProxyPath is not null && store.Owner(job.ProxyPath) == job.Id && File.Exists(job.ProxyPath))
-                {
-                    var owned = job.ProxySha256 is not null ? await FileOperations.HashAsync(job.ProxyPath, ct) == job.ProxySha256 : await media.OwnsProxyAsync(job.ProxyPath, job.Id, ct);
-                    if (!owned) throw new IOException("Cleanup ownership mismatch: MP4 retained.");
-                    File.Delete(job.ProxyPath);
-                }
-                RemoveOwnedPartials(job);
-                RemoveOwnedDestinationPartials(job);
-                var cacheSnapshot = Snapshot(job);
-                if (!cache.Release(cacheSnapshot, out var cacheError)) throw new IOException(cacheError);
                 DeleteJob(job);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -68,25 +58,64 @@ public sealed partial class JobEngine
             finally { nameLock.Release(); }
         }
     }
-    private void RemoveOwnedDestinationPartials(JobRecord job)
+    private async Task CleanupLocalArtifactsAsync(JobRecord job, CancellationToken ct)
     {
-        foreach (var record in job.Destinations.Where(d => d.TempPath is not null))
+        lock (gate)
         {
-            var destination = options.Destinations.FirstOrDefault(d => d.Id == record.Id)
-                ?? throw new IOException("Destination configuration is unavailable; owned partial cleanup is deferred.");
-            var expected = Path.Combine(destination.Path, job.ClipName + ".clip") + "." + job.Id + ".partial";
-            if (!string.Equals(Path.GetFullPath(record.TempPath!), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Destination partial ownership mismatch; file was retained.");
-            lock (gate)
-                if (folders.FirstOrDefault(f => string.Equals(f.Path, destination.Path, StringComparison.OrdinalIgnoreCase)) is not { Readable: true, Writable: true })
-                    throw new IOException($"Destination {destination.Name} is unavailable; owned partial cleanup is deferred.");
-            if (File.Exists(expected))
-            {
-                if (File.GetAttributes(expected).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Refusing cleanup of a destination partial-file link.");
-                File.Delete(expected);
-            }
-            Update(job, () => record.TempPath = null);
+            foreach (var (id, path) in new[] { ("Work", job.ArtifactPath), ("Proxy", job.ProxyPath), ("Work", job.WorkPath) })
+                if (path is not null && folders.FirstOrDefault(f => f.Id == id) is not { Readable: true, Writable: true })
+                    throw new IOException($"{id} folder is unavailable; owned cleanup is deferred.");
         }
+        if (job.ArtifactPath is not null && store.Owner(job.ArtifactPath) == job.Id && FileOperations.EntryPresent(job.ArtifactPath))
+        {
+            if (!FileOperations.ClipOwned(job.ArtifactPath, job.Id)) throw new IOException("Cleanup ownership mismatch: local clip retained.");
+            File.Delete(job.ArtifactPath);
+        }
+        if (job.ProxyPath is not null && store.Owner(job.ProxyPath) == job.Id && FileOperations.EntryPresent(job.ProxyPath))
+        {
+            var owned = job.ProxySha256 is not null ? await FileOperations.HashAsync(job.ProxyPath, ct) == job.ProxySha256 : await media.OwnsProxyAsync(job.ProxyPath, job.Id, ct);
+            if (!owned) throw new IOException("Cleanup ownership mismatch: MP4 retained.");
+            File.Delete(job.ProxyPath);
+        }
+        RemoveOwnedPartials(job);
+        if (!cache.Release(Snapshot(job), out var error)) throw new IOException(error);
+        Update(job, () =>
+        {
+            job.CacheState = CacheLifecycle.Released; WorkCache.ForgetReleasedPaths(job);
+            job.ProxyPath = null; job.LocalCleanupCompleted = true;
+        });
+    }
+    private bool RemoveOwnedDestinationPartials(JobRecord job)
+    {
+        var paths = job.Destinations.Where(d => d.TempPath is not null).Select(d => d.TempPath!).ToArray();
+        if (paths.Length == 0) return true;
+        if (destinationCleanupTask is not null)
+        {
+            if (destinationCleanupJob != job.Id || !destinationCleanupTask.IsCompleted) return false;
+            var error = destinationCleanupTask.GetAwaiter().GetResult();
+            destinationCleanupTask = null; destinationCleanupJob = null;
+            if (error is not null) throw new IOException(error.Message, error);
+            Update(job, () => { foreach (var record in job.Destinations) record.TempPath = null; });
+            return true;
+        }
+        var id = job.Id; var name = job.ClipName;
+        destinationCleanupJob = id;
+        // One outstanding metadata/deletion operation, including when Windows SMB
+        // is blocked. Reconciliation and new jobs never wait on that network call.
+        destinationCleanupTask = Task.Run<Exception?>(() =>
+        {
+            try
+            {
+                foreach (var path in paths)
+                {
+                    cleanupDestinationPartial(path, name, id);
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return ex; }
+            finally { wakeEngine?.Invoke(); }
+        });
+        return false;
     }
     private void RemoveOwnedPartials(JobRecord job)
     {
@@ -95,7 +124,7 @@ public sealed partial class JobEngine
         {
             if (output is null || store.Owner(output) != job.Id) continue;
             var partial = output + "." + job.Id + ".partial";
-            if (!File.Exists(partial)) continue;
+            if (!FileOperations.EntryPresent(partial)) continue;
             if (File.GetAttributes(partial).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("Refusing cleanup of a partial-file link.");
             File.Delete(partial);
         }
