@@ -1,6 +1,6 @@
 # Media Taxi
 
-**1.1.0 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.2 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -65,11 +65,11 @@ X hides the window and retains its unsaved draft. The tray menu provides Open Me
 
 ## Destination share credentials
 
-Each destination tab has **Use custom credentials**, **Username**, a masked **Password**, and **Clear**. Enable custom credentials for a UNC destination, enter its Tria account/password, then **Save** and **Restart**. The service keeps its own Windows identity while establishing a deviceless SMB connection with the destination account. OGP is independent and unchanged. `abekas` is accepted unchanged; `TRIA-COMPUTER-NAME\abekas` explicitly selects that Tria's local account. Use its actual Windows computer name, not the dashboard display name. Existing Windows connections to that server must use consistent credentials; all configured destinations on the same server must agree.
+Each destination tab has **Username** and a masked **Password**. Tria UNC shares always use destination credentials: enter the Tria account/password, then **Save** and **Restart**. Local demonstration/test folders use local filesystem access. There is no credential checkbox or Clear button. The service keeps its own Windows identity while establishing a deviceless SMB connection with the destination account. OGP is independent and unchanged. `abekas` is accepted unchanged; `TRIA-COMPUTER-NAME\abekas` explicitly selects that Tria's local account. Use its actual Windows computer name, not the dashboard display name. Existing Windows connections to that server must use consistent credentials; all configured destinations on the same server must agree.
 
-Username and `use_custom_credentials` are normal INI settings. Passwords exist only in the local draft and the service user's **Windows Credential Manager**, under a Media Taxi target scoped to the absolute INI path and stable destination ID. Generic credentials use local-machine persistence for that same Windows user across logon sessions. Save through the GUI under the service's Windows account; copying an INI/ZIP to another machine/account does not copy its passwords. Passwords are absent from INI, SQLite, API snapshots, logs, command-line arguments and release ZIPs. No reveal button or stored-password prefill is provided. Destination explanations remain available as tooltips to keep the compact tab layout.
+Username is a normal INI setting. The former `use_custom_credentials` key is unused; UNC share authentication is automatic. Passwords exist only in the local draft and the service user's **Windows Credential Manager**, under a Media Taxi target scoped to the absolute INI path and stable destination ID. Generic credentials use local-machine persistence for that same Windows user across logon sessions. Save through the GUI under the service's Windows account; copying an INI/ZIP to another machine/account does not copy its passwords. Passwords are absent from INI, SQLite, API snapshots, logs, command-line arguments and release ZIPs. No reveal button or stored-password prefill is provided. Destination explanations remain available as tooltips to keep the compact tab layout.
 
-Blank password fields preserve the saved value; replacement is explicit. **Clear** stages deletion on Save (disable custom credentials before saving a cleared password). Reload discards unsaved password edits. A destination removed and saved also loses only its owned stored credential. Secret writes roll back if INI publication fails. A nonsecret revision marker makes a password-only Save show **Restart required**. The running service snapshots its credentials at startup, so saved changes take effect on Restart. A restart uses the existing durable job outcomes and never resends completed attempts.
+Blank password fields preserve the saved value. To replace it, type a new password and Save. Reload discards unsaved password edits. Removing a destination tab stages the change; clicking Save deletes only that destination's owned Windows Credential Manager entry. Cancelling the removal or reloading without saving retains it. Secret writes roll back if INI publication fails. A nonsecret revision marker makes a password-only Save show **Restart required**. The running service snapshots its credentials at startup, so saved changes take effect on Restart. A restart uses the existing durable job outcomes and never resends completed attempts.
 
 Authentication is established before folder health checks and initial delivery. A missing password or mismatched username is an actionable destination error, with no silent fallback to the service identity. Wrong-password/access-denied/account-restriction/session-conflict results are retained until Restart to avoid repeatedly submitting rejected credentials. Network availability checks continue normally. Shared, bounded connection tasks allow copy cancellation even if Windows authentication is still blocked. Media Taxi never disconnects another application's SMB connections or changes Tria permissions. Enabling credentials adds no automatic resend, re-sync, media readback or test publication.
 
@@ -353,6 +353,12 @@ AMP Controller remains a separate read-only reference project. Media Taxi has no
 
 ## Changelog
 
+### 1.0.2 — 2026-11-30
+
+- Simplify destination credentials to Username and masked Password. Remove the Clear button and credential checkbox; all Tria UNC destinations require their saved credentials automatically.
+- Preserve saved passwords when the field is blank; replace them by entering a new value and saving. Confirm that destination removal deletes its own credential only on successful Save, with rollback on save conflicts and no changes to other destinations.
+- Use the operator-requested version label 1.0.2 for this release, retaining the protected-storage and service features delivered in 1.1.0.
+- Validation: 178 core/configuration tests, nine Windows host/UI/credential-store tests and 11 deployment checks passed. Twelve optional codec/production-fixture cases were skipped in this UI-focused iteration; media conversion code was unchanged.
 ### 1.1.0 — 2026-11-30
 
 - Add destination-level custom SMB username and masked password controls, protected same-user Windows Credential Manager storage, explicit replacement/clear, and Save/Restart semantics. Keep passwords out of all configuration/API/log/package output.

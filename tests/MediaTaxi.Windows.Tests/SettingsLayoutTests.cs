@@ -55,6 +55,8 @@ public sealed class SettingsLayoutTests
                     Assert.Single(All(panel).OfType<DestinationTabs>());
                     Assert.All(All(panel).OfType<TextBox>().Where(t=>t.Name=="destination-password"),t=>{Assert.True(t.UseSystemPasswordChar);Assert.Empty(t.Text);});
                     Assert.DoesNotContain(All(panel).OfType<Button>(),b=>b.Text=="Remove Destination");
+                    Assert.DoesNotContain(All(panel).OfType<Button>(),b=>b.AccessibleName=="Clear destination password");
+                    Assert.DoesNotContain(All(panel).OfType<CheckBox>(),b=>b.Name.EndsWith(":use_custom_credentials",StringComparison.Ordinal));
                     completion.TrySetResult();
                 }
                 catch(Exception ex) { completion.TrySetException(ex); }

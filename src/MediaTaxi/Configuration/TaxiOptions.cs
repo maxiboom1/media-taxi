@@ -88,7 +88,7 @@ public sealed class DestinationOptions
     public string Host { get; set; } = "";
     public int Port { get; set; } = 5254;
     public string InventoryFolder { get; set; } = "IMPORTS";
-    public bool UseCustomCredentials { get; set; }
+    public bool UseCustomCredentials => Path.StartsWith(@"\\",StringComparison.Ordinal);
     public string Username { get; set; } = "";
 }
 

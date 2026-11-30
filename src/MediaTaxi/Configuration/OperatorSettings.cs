@@ -46,7 +46,7 @@ public static class OperatorSettings
             _ => (field.Label, field.Help)
         };
         if (field.Section.StartsWith("destinations:", StringComparison.Ordinal))
-            caption = field.Key switch { "enabled" => "Enable destination", "name" => "Display name", "path" => "Destination folder", "host" => "Tria address", "port" => "OGP port", "inventory_folder" => "Inventory folder", "use_custom_credentials" => "Use custom credentials", "username" => "Username", _ => caption };
+            caption = field.Key switch { "enabled" => "Enable destination", "name" => "Display name", "path" => "Destination folder", "host" => "Tria address", "port" => "OGP port", "inventory_folder" => "Inventory folder", "username" => "Username", _ => caption };
         return field with { Caption = caption, Help = help };
     }
 }

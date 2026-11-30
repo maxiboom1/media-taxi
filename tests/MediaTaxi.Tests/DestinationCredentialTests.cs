@@ -5,6 +5,29 @@ namespace MediaTaxi.Tests;
 
 public sealed class DestinationCredentialTests
 {
+    [Fact]
+    public void RemovingDestinationDeletesOnlyItsCredentialOnSuccessfulSaveAndRollsBackOnConflict()
+    {
+        using var fixture=new DesktopConfigFixture();var store=new Store();var doc=new IniDocument(fixture.Path);
+        var removed=doc.AddDestination();doc.Save();
+        var keepTarget=WindowsCredentialStore.Target(fixture.Path,"test");var removedTarget=WindowsCredentialStore.Target(fixture.Path,removed);
+        store.Write(keepTarget,new("abekas","keep"));store.Write(removedTarget,new("abekas","remove"));
+        var draft=new CredentialDraft(store);doc.RemoveDestination(removed);
+        Assert.NotNull(store.Read(removedTarget)); // Removing a tab is still an unsaved draft.
+        File.AppendAllText(fixture.Path,"\n; external change\n");
+        Assert.Throws<IOException>(()=>draft.Save(doc));Assert.NotNull(store.Read(removedTarget));
+        var reloaded=new IniDocument(fixture.Path);reloaded.RemoveDestination(removed);draft.Save(reloaded);
+        Assert.Null(store.Read(removedTarget));Assert.Equal("keep",store.Read(keepTarget)!.Password);
+    }
+    [Fact]
+    public void UncDestinationsAlwaysRequireCredentialsAndLocalTestFoldersDoNot()
+    {
+        using var fixture=new DesktopConfigFixture();var doc=new IniDocument(fixture.Path);
+        Assert.False(doc.Validate().Destinations[0].UseCustomCredentials);
+        doc.Set("destinations:test:path",@"\\TRIA\h\Video");doc.Set("destinations:test:username","abekas");
+        doc.Set("destinations:test:use_custom_credentials","false");
+        Assert.True(doc.Validate().Destinations[0].UseCustomCredentials);
+    }
     private sealed class Store : ICredentialStore
     {
         public Dictionary<string,DestinationSecret> Items {get;}=new();
@@ -12,7 +35,7 @@ public sealed class DestinationCredentialTests
         public void Write(string target,DestinationSecret secret)=>Items[target]=secret;
         public void Delete(string target)=>Items.Remove(target);
     }
-    private static TaxiOptions Options(string username="abekas")=>new() {ConfigPath=Path.GetFullPath("taxi-credential-test.ini"),Destinations=[new() {Id="tria",Path=@"\\TRIA\h\Video\TEST",UseCustomCredentials=true,Username=username}]};
+    private static TaxiOptions Options(string username="abekas")=>new() {ConfigPath=Path.GetFullPath("taxi-credential-test.ini"),Destinations=[new() {Id="tria",Path=@"\\TRIA\h\Video\TEST",Username=username}]};
     [Theory]
     [InlineData("abekas")]
     [InlineData(@"TRIA\abekas")]
@@ -48,7 +71,7 @@ public sealed class DestinationCredentialTests
         Assert.DoesNotContain("unit-password",File.ReadAllText(fixture.Path)); Assert.Equal("unit-password",store.Read(target)!.Password);
         var conflict=new IniDocument(fixture.Path); draft.Set("test","new-password"); File.AppendAllText(fixture.Path,"\n; external edit\n");
         Assert.Throws<IOException>(()=>draft.Save(conflict)); Assert.Equal("unit-password",store.Read(target)!.Password);
-        var reload=new IniDocument(fixture.Path); draft.Set("test",null); draft.Save(reload); Assert.Null(store.Read(target));
+        draft.Clear(); draft.Save(new IniDocument(fixture.Path)); Assert.Equal("unit-password",store.Read(target)!.Password);
     }
     [Fact]
     public void MissingPasswordsAndDifferentUsernamesDoNotFallBackToServiceCredentials()
@@ -56,7 +79,7 @@ public sealed class DestinationCredentialTests
         var options=Options(); var store=new Store(); var access=new DestinationAccess(options,store,(_,_)=>throw new Exception("Must not connect"));
         Assert.Throws<IOException>(()=>access.Ensure(options.Destinations[0]));
         using var fixture=new DesktopConfigFixture(); var doc=new IniDocument(fixture.Path);
-        doc.Set("destinations:test:path",@"\\TRIA\h\Video"); doc.Set("destinations:test:use_custom_credentials","true"); doc.Set("destinations:test:username","abekas");
+        doc.Set("destinations:test:path",@"\\TRIA\h\Video"); doc.Set("destinations:test:username","abekas");
         Assert.Throws<InvalidDataException>(()=>new CredentialDraft(store).Save(doc));
     }
 }

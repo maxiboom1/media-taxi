@@ -72,7 +72,7 @@ public static partial class OptionsLoader
             var key = $"destinations:{section.Key}:";
             var host = Value(key + "host");
             if (string.IsNullOrWhiteSpace(host)) throw new InvalidDataException(key + "host is required.");
-            o.Destinations.Add(new() { Id = section.Key, Name = Value(key + "name", section.Key), Path = Folder(key + "path"), Host = host, Port = Number(key + "port", 5254, 1, 65535), InventoryFolder = Value(key + "inventory_folder", "IMPORTS"), UseCustomCredentials=Boolean(key+"use_custom_credentials",false), Username=Value(key+"username","").Trim() });
+            o.Destinations.Add(new() { Id = section.Key, Name = Value(key + "name", section.Key), Path = Folder(key + "path"), Host = host, Port = Number(key + "port", 5254, 1, 65535), InventoryFolder = Value(key + "inventory_folder", "IMPORTS"), Username=Value(key+"username","").Trim() });
         }
         Validate(o);
         return o;
