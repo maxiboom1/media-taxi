@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.3 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.4 · Windows x64 broadcast ingest · 2026-11-30**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -69,7 +69,9 @@ X hides the window and retains its unsaved draft. The tray menu provides Open Me
 
 The curated user-approved raster artwork lives in `assets/branding/`. PNG and ICO bytes are preserved from the approved delivery: no redraw, recoloring, stretching or generated replacements. The original brand ZIP, conversation instructions and placement mockups remain local and excluded from Git/distribution.
 
-Activity and System use the approved **full horizontal wordmark**, fitting a **151 × 28 CSS pixel** box, vertically centered **8 px** before the existing Media Taxi Ingest heading. The original high-resolution image preserves transparency and proportions on high-density screens. Both pages reference the supplied **16/32/48 px favicon**, with a branding-revision query to refresh browser caches. Static image dimensions prevent header movement while images load, and the adjacent heading remains the accessible name.
+Activity and System use the approved **full horizontal wordmark** at **23 CSS pixels high**, automatic proportional width (approximately 124 px), and **6 px left padding** in the existing 48 px header. The additional Media Taxi Ingest heading is removed; the logo has an accessible Media Taxi name. Both pages use the supplied **16/32/48 px favicon** with a branding-revision query. The high-resolution PNG is unchanged.
+
+The approved browser-only star animation follows an invisible path traced from the logo's actual outer silhouette: **4-second lap**, **48 px tapered tail**, glow intensity **1 → 25** interpolated across the lap, and a **20-second start-to-start interval**. The enlarged white core, coral halo, four-point shimmer and half-second final tail fade match the accepted preview. The first lap starts after 700 ms. These are fixed presentation values in `brand.js`; preview controls and the traced outline are not included in the dashboard. Hidden tabs and reduced-motion preferences suspend animation, and page restoration resumes it. Idle periods hold no animation-frame loop. It makes no server requests and has no relationship to ingest or OGP status.
 
 The Windows footer places the compact symbol at **24 × 24 logical pixels**, vertically centered **8 px** before status/uptime. Embedded resources select the nearest supplied resolution at or above the rendered DPI size, refresh on DPI changes and release old images/icons. The existing footer height, restart message and Save/Reload/Restart/Exit layout remain intact. The supplied nine-frame ICO brands both executables, the title bar/taskbar and the tray; normal executable-based shortcuts inherit the application icon. The coral tray mark is static branding, with existing tooltip/menu behavior. There is no new Windows header band, About screen or logo animation. The full horizontal wordmark is used in this README with its aspect ratio preserved.
 
@@ -384,6 +386,13 @@ Media Taxi is currently in **development**. Work and test the current version; d
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.4 — 2026-11-30
+
+- Apply the accepted logo-only dashboard header: 23 px proportional wordmark, 6 px left padding and no additional service-name text on Activity/System.
+- Add the traced-border white star/coral halo, 48 px fading tail and four-second lap. Interpolate intensity from 1 to the operator-confirmed end value 25; repeat every 20 seconds. Preserve the preview's remaining appearance and geometry without its editing controls/outline.
+- Suspend browser motion for hidden tabs and reduced-motion preferences; resume correctly after page restoration. Retain static branding when scripts are unavailable. Keep all media/service/configuration behavior unchanged.
+- Verify animation timing, endpoint intensity, tapered/fading tail, idle scheduling and cancellation alongside existing dashboard/live-update and HTTP checks. Package the self-contained 1.0.4 build for the existing Program Files/ProgramData deployment; retain private settings, state and credentials.
 
 ### 1.0.3 — 2026-11-30
 

@@ -23,12 +23,14 @@ class Node {
 const body = new Node("body"), document = new Node("document"), window = new Node("window");
 const html = fs.readFileSync(root + "index.html", "utf8");
 for (const page of [html, fs.readFileSync(root + "system.html", "utf8")]) {
-  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.3"/);
-  assert.match(page, /<img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.3" width="151" height="28" alt="" aria-hidden="true"><h1>Media Taxi Ingest<\/h1>/);
+  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.4"/);
+  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.4" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
+  assert.match(page, /src="\/brand\.js\?v=1\.0\.4"/);
+  assert.doesNotMatch(page, /<h1>Media Taxi Ingest<\/h1>/);
 }
 const brandCss = fs.readFileSync(root + "styles.css", "utf8");
-assert.match(brandCss, /\.brand\s*\{[^}]*align-items:\s*center;[^}]*gap:\s*8px;/);
-assert.match(brandCss, /\.brand-mark\s*\{[^}]*width:\s*151px;[^}]*height:\s*28px;[^}]*object-fit:\s*contain;/);
+assert.match(brandCss, /\.site-header\s*\{[^}]*padding:\s*0 12px 0 6px;/);
+assert.match(brandCss, /\.brand-mark\s*\{[^}]*width:\s*auto;[^}]*height:\s*23px;[^}]*object-fit:\s*contain;/);
 const nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Node("div")]));
 for (const node of nodes.values()) body.append(node);
 document.body = body; document.createElement = tag => new Node(tag); document.getElementById = id => { assert(nodes.has(id), id); return nodes.get(id); };
