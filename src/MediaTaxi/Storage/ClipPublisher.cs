@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 namespace MediaTaxi.Storage;
 
+public sealed class DestinationExistsException(Exception? inner = null) : IOException("Destination name already exists; existing file was retained.", inner);
+
 /// <summary>Write-only media delivery. Remote metadata queries never read video/audio.</summary>
 public static class ClipPublisher
 {
@@ -15,7 +17,7 @@ public static class ClipPublisher
             // Only a persisted interrupted attempt may reconcile an existing final.
             // Presence/duration confirmation is independent OGP state, not an SMB readback.
             if (resumePublication && new FileInfo(destination).Length == length) return;
-            throw new IOException("Destination name conflict: existing file was retained.");
+            throw new DestinationExistsException();
         }
         try
         {
@@ -31,7 +33,9 @@ public static class ClipPublisher
             var seconds = Stopwatch.GetElapsedTime(clock).TotalSeconds;
             var publishStarted = DateTimeOffset.UtcNow; clock = Stopwatch.GetTimestamp();
             if (new FileInfo(partial).Length != length) throw new IOException("Published file byte length differs from the local clip.");
-            ct.ThrowIfCancellationRequested(); File.Move(partial, destination, overwrite: false);
+            ct.ThrowIfCancellationRequested();
+            try { File.Move(partial, destination, overwrite: false); }
+            catch (IOException ex) when (File.Exists(destination)) { throw new DestinationExistsException(ex); }
             measurement?.Invoke(new(started, seconds, publishStarted, Stopwatch.GetElapsedTime(clock).TotalSeconds));
         }
         catch

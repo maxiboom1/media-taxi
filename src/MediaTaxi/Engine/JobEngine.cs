@@ -47,8 +47,12 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private readonly CancellationTokenSource healthLifetime = new();
     private readonly Dictionary<string, HealthProbe<FolderHealth>> folderProbes = new(StringComparer.OrdinalIgnoreCase);
     private readonly HealthProbe<MediaHealth> mediaProbe = new();
-    private readonly Dictionary<string, (IReadOnlyList<string> Paths, HashSet<string> Index)> inventoryIndexes = new();
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<string> Paths, HashSet<string> Index)> inventoryIndexes = new();
     private Task<(FolderScan Scan, DateTimeOffset Completed)>? sourceScanTask;
+    private Task<FolderScan>? duplicateScanTask;
+    private DateTimeOffset nextDuplicateScanUtc;
+    private bool duplicateScanFresh;
+    private SourceFile[] archivedFiles = [];
     private DateTimeOffset sourceScanStarted;
     private readonly TimeProvider healthClock;
     private readonly Security.IDestinationAccess destinationAccess;
@@ -141,7 +145,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         void Wake() { try { if (wake.CurrentCount == 0) wake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { } }
         wakeEngine = Wake;
         inventory.Changed += Wake;
-        using var watchers = new FolderWatchers([options.Folders.Watch, options.Folders.Finished, options.Folders.Failed], Wake,
+        using var watchers = new FolderWatchers([options.Folders.Watch, options.Folders.Finished, options.Folders.Failed, options.Folders.Duplicates], Wake,
             path => invalidFolders.Enqueue(path), message => logger.LogWarning("{Warning}", message));
         Task? watcherRefresh = null;
         try
@@ -181,21 +185,21 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             error => new MediaHealth(false, "Unknown", "Unknown", [], error));
         lock (gate) mediaHealth = h;
         var scan = await ScanBoundedAsync(ct);
+        var duplicateScan = PollDuplicateScan();
         while (invalidFolders.TryDequeue(out var invalid)) InvalidateFolder(invalid);
         foreach (var root in scan.Health)
         {
             if (!root.Readable) InvalidateFolder(root.Path);
             else if (folderProbes.TryGetValue(root.Path, out var probe)) probe.ReadFailure = false;
         }
-        var outputHealth = new[] { ("Proxy", options.Folders.Proxy), ("Work", options.Folders.Work), ("State", options.Folders.State) }
+        var outputHealth = new[] { ("Proxy", options.Folders.Proxy), ("Work", options.Folders.Work), ("State", options.Folders.State), ("Duplicates", options.Folders.Duplicates) }
             .Select(p => PollFolder(p.Item1, p.Item2)).Concat(options.Destinations.Select(d => PollFolder("Destination " + d.Name, d.Path))).ToArray();
         var sourceHealth = new[] { ("Watch", options.Folders.Watch), ("Finished", options.Folders.Finished), ("Failed", options.Folders.Failed) }
             .Select(p => PollFolder(p.Item1, p.Item2)).ToArray();
         var snapshots = inventory.GetSnapshots().ToDictionary(s => s.Id);
-        foreach (var snapshot in snapshots.Values)
-            if (!inventoryIndexes.TryGetValue(snapshot.Id, out var cached) || !ReferenceEquals(cached.Paths, snapshot.Paths))
-                inventoryIndexes[snapshot.Id] = (snapshot.Paths, InventoryMatching.BuildIndex(snapshot));
-        var indexes = inventoryIndexes.ToDictionary(s => s.Key, s => s.Value.Index);
+        var indexes = snapshots.Values.ToDictionary(snapshot => snapshot.Id, snapshot => inventoryIndexes.AddOrUpdate(snapshot.Id,
+            _ => (snapshot.Paths, InventoryMatching.BuildIndex(snapshot)),
+            (_, previous) => ReferenceEquals(previous.Paths, snapshot.Paths) ? previous : (snapshot.Paths, InventoryMatching.BuildIndex(snapshot))).Index);
         Mutate(batch =>
         {
             folders = scan.Health.Select(read =>
@@ -203,13 +207,18 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                 var write = sourceHealth.First(h => h.Id == read.Id);
                 return read with { Writable = write.Writable, WriteCheckedUtc = write.WriteCheckedUtc, FreeBytes = write.FreeBytes, Error = read.Error ?? write.Error };
             }).Concat(outputHealth).ToArray(); sourceSnapshotComplete = scan.Complete;
-            processingReady = scan.Complete && folders.Take(6).All(h => h.Readable && h.Writable) && mediaHealth.Ready;
+            processingReady = scan.Complete && folders.Where(RequiredFolder).All(h => h.Readable && h.Writable) && mediaHealth.Ready;
             scanError = scan.Complete ? null : "A source folder is inaccessible or its enumeration is pending/failed. Cleanup is paused.";
-            if (scan.Complete) Discover(scan.Files, batch);
+            if (scan.Complete)
+            {
+                archivedFiles = scan.Files.Where(f => f.Location is SourceLocation.Finished or SourceLocation.Failed).ToArray();
+                Discover(scan.Files, batch, scan.StartedUtc ?? sourceScanStarted);
+            }
+            if (scan.Complete && duplicateScan?.Complete == true) Discover(scan.Files.Concat(duplicateScan.Files).ToArray(), batch, scan.StartedUtc ?? sourceScanStarted);
             ApplyInventory(snapshots, indexes, batch);
         });
         RefreshCacheMetrics();
-        var recovering = !scan.Complete || folders.Take(6).Any(f => !f.Readable || !f.Writable);
+        var recovering = !scan.Complete || folders.Where(RequiredFolder).Any(f => !f.Readable || !f.Writable);
         if (recovering && storageOutage is null)
         { storageOutage = healthClock.GetUtcNow(); activity?.Write("Storage", "Required folder access unavailable or pending; recovery checks run every " + options.Timing.RecoveryCheckSeconds + " seconds."); }
         if (!recovering && storageOutage is { } since)
@@ -219,19 +228,19 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         if (DateTimeOffset.UtcNow >= nextHousekeeping)
         { store.PruneStatistics(); Volatile.Write(ref statistics, store.Statistics()); nextHousekeeping = DateTimeOffset.UtcNow.AddSeconds(60); }
         if (!scan.Complete) return;
-        await RetireAbsentAsync(scan.Files, ct);
+        await RetireAbsentAsync(scan.Files.Concat(duplicateScan?.Complete == true ? duplicateScan.Files : []).ToArray(), ct);
         JobRecord[] current; lock (gate) current = jobs.Values.ToArray();
-        foreach (var job in current.Where(j => j.Managed && !j.Retiring && !running.ContainsKey(j.Id) &&
+        foreach (var job in current.Where(j => j.Managed && !j.IsDuplicate && !j.Retiring && !running.ContainsKey(j.Id) &&
                      (j.DeliveryCompleted || j.TerminalFailure) && j.CacheState != CacheLifecycle.Released)) ReleaseDeliveryCache(job);
         if (!IsReady) return;
         List<JobRecord> eligible;
         lock (gate) eligible = jobs.Values.Where(j => !j.Retiring && j.Managed && j.AbsentScans == 0 &&
-            (j.Location == SourceLocation.Watch && (j.Stage is JobStage.Waiting or JobStage.Queued or JobStage.MoveFailed || j.Wrapped) || j.Location == SourceLocation.Finished && j.Wrapped && !j.DeliveryCompleted && !j.TerminalFailure) &&
+            (j.Location == SourceLocation.Watch && (j.Stage is JobStage.Waiting or JobStage.Queued or JobStage.MoveFailed or JobStage.Duplicate || j.Wrapped) || j.Location == SourceLocation.Finished && j.Wrapped && !j.DeliveryCompleted && !j.TerminalFailure) &&
             DateTimeOffset.UtcNow - j.StableSinceUtc >= TimeSpan.FromSeconds(options.Timing.StabilitySeconds)).OrderBy(j => j.FirstSeenUtc).ToList();
         foreach (var job in eligible)
         {
             if (running.ContainsKey(job.Id)) continue;
-            if (ReservationRetiring(job)) continue;
+            if (!job.IsDuplicate && ReservationRetiring(job)) continue;
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (!running.TryAdd(job.Id, (completion.Task, cancellation))) { cancellation.Dispose(); continue; }
@@ -246,6 +255,9 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     }
     private async Task RunOwnedAsync(JobRecord job, TaskCompletionSource completion, CancellationTokenSource cancellation)
     {
+        // File-system calls before media's first await may block in Windows SMB.
+        // Always return admission to reconciliation before doing any owned work.
+        await Task.Yield();
         try { await ProcessAsync(job, cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (CheckpointException ex) { logger.LogError(ex, "Processing paused for {Job}: state is unavailable", job.Id); }
@@ -257,7 +269,8 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         }
         finally { running.TryRemove(job.Id, out _); cancellation.Dispose(); completion.TrySetResult(); wakeEngine?.Invoke(); }
     }
-    private void Discover(IReadOnlyList<SourceFile> files, List<JobCheckpoint> batch)
+    private static bool RequiredFolder(FolderHealth health) => health.Id is "Watch" or "Finished" or "Failed" or "Proxy" or "Work" or "State";
+    private void Discover(IReadOnlyList<SourceFile> files, List<JobCheckpoint> batch, DateTimeOffset scanStarted)
     {
         foreach (var f in files)
         {
@@ -266,7 +279,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             // A producer may still grow/replace an unclaimed waiting source. Once processing
             // begins, a changed fingerprint is a different generation, never the old job's input.
             existing = jobs.Values.FirstOrDefault(j => !j.Retiring && j.Location == SourceLocation.Watch && !j.Wrapped && !j.TerminalFailure && j.Inspection is null &&
-                (j.Stage is JobStage.Waiting or JobStage.Queued) && !running.ContainsKey(j.Id) &&
+                (j.Stage is JobStage.Waiting or JobStage.Queued or JobStage.Duplicate or JobStage.MoveFailed) && !running.ContainsKey(j.Id) &&
                 string.Equals(j.SourcePath, f.Path, StringComparison.OrdinalIgnoreCase));
             if (existing is not null)
             {
@@ -277,7 +290,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             existing = jobs.Values.FirstOrDefault(j => !j.Retiring && string.Equals(j.MoveTarget, f.Path, StringComparison.OrdinalIgnoreCase) && j.SourceSize == f.Size &&
                 !files.Any(source => SameSourceGeneration(j, source)));
             if (existing is not null)
-            { RefreshSource(existing, f); existing.Archived = f.Location == SourceLocation.Finished; existing.MoveTarget = null; existing.MoveLocation = null; batch.Add(JobCheckpoint.Save(existing)); continue; }
+            { RefreshSource(existing, f); existing.Archived = f.Location == SourceLocation.Finished; existing.Stage = existing.IsDuplicate ? JobStage.Duplicate : existing.Stage; existing.MoveTarget = null; existing.MoveLocation = null; batch.Add(JobCheckpoint.Save(existing)); continue; }
             // Publication may have committed just before a cross-volume move crashed.
             // Keep its target reserved while the original still exists, so the worker
             // can verify both copies and finish the existing move instead of ingesting it.
@@ -286,7 +299,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             // Our archive move may finish after Watch was enumerated. Its stale
             // path is not another arrival. Once the old source is absent or retiring,
             // that historical fingerprint must not suppress a deliberate return.
-            if (jobs.Values.Any(j => !j.Retiring && j.AbsentScans == 0 && j.Location != SourceLocation.Watch && j.WatchedSource is { } original &&
+            if (f.Location == SourceLocation.Watch && jobs.Values.Any(j => !j.Retiring && j.Location != SourceLocation.Watch && j.LastSourceMoveUtc >= scanStarted && j.WatchedSource is { } original &&
                 string.Equals(original.Path, f.Path, StringComparison.OrdinalIgnoreCase) && original.Size == f.Size &&
                 original.WriteUtc == f.WriteUtc && original.CreatedUtc == f.CreatedUtc)) continue;
             var j = new JobRecord { OriginalName = Path.GetFileName(f.Path), ClipName = Path.GetFileNameWithoutExtension(f.Path), SourcePath = f.Path, Location = f.Location, SourceSize = f.Size, SourceWriteUtc = f.WriteUtc, SourceCreatedUtc = f.CreatedUtc,
@@ -296,9 +309,14 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             {
                 j.WatchedSource = new(f.Path, f.Size, f.WriteUtc, f.CreatedUtc);
                 j.WaitCode = SourceWaitCode.Stability; j.WaitReason = "Waiting for stable source size/mtime"; j.WaitSinceUtc = j.FirstSeenUtc;
+                var matches = ArchivedMatches(files, j.ClipName);
+                if (matches.Length > 0) MarkDuplicate(j, matches);
             }
+            else if (f.Location == SourceLocation.Duplicates) MarkDuplicate(j, []);
             jobs[j.Id] = j; batch.Add(JobCheckpoint.Save(j));
             if (j.Managed) activity?.Publish(new(DateTimeOffset.UtcNow, LogLevel.Information, "Watch", $"\"{j.OriginalName}\" detected.", j.Id, j.OriginalName));
+            if (j.Managed && j.IsDuplicate) activity?.Publish(new(DateTimeOffset.UtcNow, LogLevel.Warning, "Duplicate",
+                $"\"{j.OriginalName}\" clip name already exists in Done/Failed: {string.Join("; ", j.DuplicateMatches)}. Moving this incoming copy to Duplicates.", j.Id, j.OriginalName));
         }
     }
     private static bool SameSourceGeneration(JobRecord job, SourceFile file) =>
@@ -317,7 +335,13 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         var file = new FileInfo(target); file.Refresh();
         if (!file.Exists) throw new IOException("Moved source is no longer available.");
         var source = new SourceFile(file.FullName, location, file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc);
-        Update(job, () => { RefreshSource(job, source); finish(); });
+        Update(job, () =>
+        {
+            RefreshSource(job, source); job.LastSourceMoveUtc = DateTimeOffset.UtcNow;
+            if (location is SourceLocation.Finished or SourceLocation.Failed)
+                archivedFiles = archivedFiles.Where(f => !string.Equals(f.Path, target, StringComparison.OrdinalIgnoreCase)).Append(source).ToArray();
+            finish();
+        });
     }
 
     public override void Dispose()
@@ -331,7 +355,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     }
     private void ApplyInventory(IReadOnlyDictionary<string, InventorySnapshot> snapshots, IReadOnlyDictionary<string, HashSet<string>> indexes, List<JobCheckpoint> batch)
     {
-        foreach (var j in jobs.Values.Where(j => !j.Retiring))
+        foreach (var j in jobs.Values.Where(j => !j.Retiring && !j.IsDuplicate))
         {
             var changed = false;
             foreach (var dest in options.Destinations)
@@ -345,7 +369,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                     {
                         next = Availability.OK;
                         if (!d.SeenOnline) { d.SeenOnline = true; changed = true; }
-                        if (!d.InventoryConfirmed && d.CopyStatus == CopyState.Succeeded &&
+                        if (!d.InventoryConfirmed && (d.CopyStatus is CopyState.Succeeded or CopyState.Existing) &&
                             (d.PublishedUtc is null || s.LastInventoryUtc >= d.PublishedUtc))
                         { d.InventoryConfirmed = true; changed = true; activity?.Write(dest.Name + " / OGP", $"\"{j.OriginalName}\" presence confirmed."); }
                     }

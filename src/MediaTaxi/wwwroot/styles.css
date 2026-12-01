@@ -7,7 +7,7 @@ a { color: inherit; text-decoration: none; }
 a:hover { color: #fff; }
 [tabindex]:focus-visible, a:focus-visible { outline: 2px solid #f26956; outline-offset: -2px; }
 [hidden], .hidden { display: none !important; }
-.site-header { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 6px; gap: 16px; background: #1a1a1a; border-bottom: 1px solid #272727; overflow: hidden; z-index: 3; }
+.site-header { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 6px; gap: 16px; background: #1a1a1a; border-bottom: 1px solid #272727; overflow: visible; z-index: 3; }
 .brand { position: relative; display: flex; align-items: center; height: 23px; width: auto; flex: 0 0 auto; min-width: 0; }
 .brand-mark { display: block; width: auto; height: 23px; object-fit: contain; }
 .brand-motion { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -15,6 +15,20 @@ a:hover { color: #fff; }
 nav { display: flex; flex: 0 0 auto; gap: 4px; }
 nav a { display: grid; place-items: center; height: 30px; width: 86px; border: 1px solid transparent; border-radius: 4px; color: #a5a2a2; font-size: 13px; }
 nav a.selected { background: #1d3a37; border-color: #3a3a3a; color: #fff; }
+.activity-control { position: relative; flex: 0 0 86px; width: 86px; height: 30px; border: 1px solid transparent; border-radius: 4px; }
+.activity-control.selected { background: #1d3a37; border-color: #3a3a3a; }
+.activity-control > a { width: 100%; height: 100%; padding-right: 6px; }
+.activity-control > a.selected { background: transparent; border-color: transparent; }
+.activity-filter-toggle { position: absolute; right: 0; bottom: 0; width: 24px; height: 18px; border: 0; background: transparent; color: #aaa; cursor: pointer; padding: 0; }
+.activity-filter-toggle::after { content: ""; position: absolute; right: 4px; bottom: 4px; border: 4px solid transparent; border-bottom: 0; border-top-color: currentColor; }
+.activity-filter-toggle:hover { color: #fff; }
+.activity-filter-toggle:focus-visible, .activity-filter-menu button:focus-visible { outline: 2px solid #f26956; outline-offset: -2px; }
+.activity-filter-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 150px; padding: 4px; background: #212121; border: 1px solid #555; border-radius: 4px; box-shadow: 0 6px 18px #0008; z-index: 10; }
+.activity-filter-menu button { display: block; width: 100%; height: 34px; padding: 0 10px; text-align: left; border: 0; border-radius: 2px; color: #eee; background: transparent; cursor: pointer; white-space: pre; }
+.activity-filter-menu button:hover, .activity-filter-menu button:focus-visible { background: #343434; }
+.activity-control.filters-active { animation: activity-filter-pulse 3s ease-in-out infinite; border-color: #607b70; }
+.activity-control.filters-active .activity-filter-toggle { color: #f5b864; }
+@keyframes activity-filter-pulse { 0%, 100% { background-color: #1d3a37; } 50% { background-color: #202523; } }
 main { min-height: 0; min-width: 0; overflow: auto; scrollbar-gutter: stable; }
 table { border-collapse: collapse; text-align: left; }
 .activity-table { --server-count: 0; width: 100%; min-width: calc(1184px + var(--server-count) * 144px); table-layout: fixed; }
@@ -31,6 +45,8 @@ table { border-collapse: collapse; text-align: left; }
 .activity-table td.indicator-cell { line-height: normal; }
 .status-box { position: relative; width: 128px; height: 30px; border: 1px solid #454545; border-radius: 3px; overflow: hidden; background: #2b2b2b; color: #eee; font-size: 13px; font-weight: 500; cursor: default; --progress: 0%; --fill: #555; --fill-text: #fff; }
 .status-label { position: absolute; inset: 0; display: grid; place-items: center; white-space: nowrap; }
+.status-box.two-lines .status-label { display: flex; flex-direction: column; justify-content: center; line-height: 13px; }
+.status-box.two-lines .status-label small { font-size: 10px; line-height: 11px; font-weight: 400; }
 .status-fill { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--progress)) 0 0); background: var(--fill); color: var(--fill-text); transition: clip-path .2s linear; }
 .status-box.green { --fill: #257954; border-color: #327659; }
 .status-box.yellow { --fill: #d8a844; --fill-text: #111; border-color: #a78642; }

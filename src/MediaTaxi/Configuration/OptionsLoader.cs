@@ -45,7 +45,7 @@ public static partial class OptionsLoader
             LogLevel = Value("logging:level", defaults.LogLevel),
             FileLog = new() { Enabled = Boolean("logging:file_enabled", defaults.FileLog.Enabled), Directory = Folder("logging:directory", defaults.FileLog.Directory),
                 MaxFiles = Number("logging:max_files", defaults.FileLog.MaxFiles, 1, 20), MaxMiB = Number("logging:max_mib", defaults.FileLog.MaxMiB, 1, 100) },
-            Folders = new() { Watch = Folder("folders:watch"), Finished = Folder("folders:finished"), Failed = Folder("folders:failed"), Proxy = Folder("folders:proxy"), Work = Folder("folders:work", defaults.Folders.Work), State = Folder("folders:state", defaults.Folders.State) },
+            Folders = new() { Watch = Folder("folders:watch"), Finished = Folder("folders:finished"), Failed = Folder("folders:failed"), Duplicates = string.IsNullOrWhiteSpace(Value("folders:duplicates")) ? "" : Folder("folders:duplicates"), Proxy = Folder("folders:proxy"), Work = Folder("folders:work", defaults.Folders.Work), State = Folder("folders:state", defaults.Folders.State) },
             Cache = new() { MaxGiB = Gibibytes("cache:max_gib", defaults.Cache.MaxGiB), MinFreeGiB = Number("cache:min_free_gib", (int)defaults.Cache.MinFreeGiB, 0, 65536) },
             Workers = new() { Native = Number("workers:native", defaults.Workers.Native), Normalize = Number("workers:normalize", defaults.Workers.Normalize), Proxy = Number("workers:proxy", defaults.Workers.Proxy), Copy = Number("workers:copy", defaults.Workers.Copy), CopiesPerDestination = Number("workers:copies_per_destination", defaults.Workers.CopiesPerDestination) },
             Media = new() { FfmpegPath = Executable("media:ffmpeg", defaults.Media.FfmpegPath), FfprobePath = Executable("media:ffprobe", defaults.Media.FfprobePath), AllowNormalization = Boolean("media:allow_normalization", defaults.Media.AllowNormalization), Threads = Number("media:threads", defaults.Media.Threads, 1, 256), TimeoutSeconds = Number("media:timeout_seconds", defaults.Media.TimeoutSeconds, 10, 86400) },
@@ -104,15 +104,17 @@ public static partial class OptionsLoader
         var sources = new[] { o.Folders.Watch, o.Folders.Finished, o.Folders.Failed };
         if (sources.Distinct(StringComparer.OrdinalIgnoreCase).Count() != 3 || Within(o.Folders.Finished, o.Folders.Failed) || Within(o.Folders.Failed, o.Folders.Finished) || Within(o.Folders.Watch, o.Folders.Finished) || Within(o.Folders.Watch, o.Folders.Failed))
             throw new InvalidDataException("Source roots must be distinct; Finished/Failed may be children of Watch, not ancestors of it or each other.");
-        var outputs = new[] { o.Folders.Proxy, o.Folders.Work, o.Folders.State }.Concat(o.Destinations.Select(d => d.Path)).ToArray();
+        var outputs = new[] { o.Folders.Proxy, o.Folders.Duplicates, o.Folders.Work, o.Folders.State }.Concat(o.Destinations.Select(d => d.Path)).ToArray();
         foreach (var output in outputs)
         foreach (var source in sources)
-            if (Overlaps(output, source)) throw new InvalidDataException($"Output and source folders overlap: {output}, {source}");
+            if (Overlaps(output, source) && !(string.Equals(Canonical(source), Canonical(o.Folders.Watch), StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(Canonical(output), Canonical(o.Folders.Proxy), StringComparison.OrdinalIgnoreCase) || string.Equals(Canonical(output), Canonical(o.Folders.Duplicates), StringComparison.OrdinalIgnoreCase)) && Within(output, source)))
+                throw new InvalidDataException($"Output and source folders overlap: {output}, {source}");
         for (var i = 0; i < outputs.Length; i++)
         for (var j = i + 1; j < outputs.Length; j++)
             if (Overlaps(outputs[i], outputs[j])) throw new InvalidDataException($"Output folders overlap: {outputs[i]}, {outputs[j]}");
         if (o.FileLog.Enabled)
-            foreach (var folder in sources.Concat(new[] { o.Folders.Proxy, o.Folders.Work }).Concat(o.Destinations.Select(d => d.Path)))
+            foreach (var folder in sources.Concat(new[] { o.Folders.Proxy, o.Folders.Duplicates, o.Folders.Work }).Concat(o.Destinations.Select(d => d.Path)))
                 if (Overlaps(o.FileLog.Directory, folder)) throw new InvalidDataException("logging:directory must be separate from source, proxy, cache and destination folders.");
     }
     private static string Canonical(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));

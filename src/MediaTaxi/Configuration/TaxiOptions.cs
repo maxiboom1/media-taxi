@@ -19,9 +19,11 @@ public sealed class TaxiOptions
 
 public sealed class FolderOptions
 {
+    private string? duplicates;
     public string Watch { get; set; } = "";
     public string Finished { get; set; } = "";
     public string Failed { get; set; } = "";
+    public string Duplicates { get => string.IsNullOrWhiteSpace(duplicates) ? Path.Combine(Watch, "Duplicates") : duplicates; set => duplicates = value; }
     public string Proxy { get; set; } = "";
     public string Work { get; set; } = "runtime/work";
     public string State { get; set; } = "runtime/state";

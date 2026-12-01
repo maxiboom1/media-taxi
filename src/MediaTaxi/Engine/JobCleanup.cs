@@ -15,6 +15,9 @@ public sealed partial class JobEngine
         {
             foreach (var job in jobs.Values)
             {
+                // Quarantine storage is independently scanned. An inaccessible or
+                // stale optional root never means its receipt was removed.
+                if (job.IsDuplicate && (job.Location == SourceLocation.Duplicates || job.MoveLocation == SourceLocation.Duplicates) && !duplicateScanFresh) continue;
                 var present = snapshot.Any(f => SameSourceGeneration(job, f));
                 var movePresent = job.MoveTarget is not null && snapshot.Any(f => string.Equals(f.Path, job.MoveTarget, StringComparison.OrdinalIgnoreCase) && f.Size == job.SourceSize);
                 if (present || movePresent) { job.AbsentScans = 0; job.LastAbsentScanUtc = null; continue; }
@@ -37,7 +40,7 @@ public sealed partial class JobEngine
             if (!await nameLock.WaitAsync(0, ct)) continue;
             try
             {
-                if (!job.Managed)
+                if (!job.Managed || job.IsDuplicate)
                 {
                     DeleteJob(job);
                     continue;

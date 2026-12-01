@@ -42,6 +42,16 @@ public sealed class SettingsLayoutTests
                 {
                     await panel.ReloadAsync();
                     var categories = All(panel).OfType<ListBox>().Single();
+                    categories.SelectedItem="Folders"; form.PerformLayout(); Application.DoEvents();
+                    var watch = All(panel).OfType<TextBox>().Single(c=>c.Name=="folders:watch");
+                    var originalWatch = watch.Text;
+                    var duplicates = All(panel).OfType<TextBox>().Single(c=>c.Name=="folders:duplicates");
+                    watch.Text=Path.Combine(root,"custom-watch");
+                    Assert.Equal(Path.Combine(root,"custom-watch","Duplicates"),duplicates.Text);
+                    duplicates.Text=Path.Combine(root,"receipts");watch.Text=Path.Combine(root,"another-watch");
+                    Assert.Equal(Path.Combine(root,"receipts"),duplicates.Text);
+                    // Return to the template Watch before save so its nested Done/Failed paths stay valid.
+                    watch.Text=originalWatch;
                     categories.SelectedItem="Workers"; form.PerformLayout(); Application.DoEvents();
                     var fields = All(panel).OfType<Panel>().Single(c=>c.AccessibleName=="Settings fields");
                     Assert.False(fields.VerticalScroll.Visible);

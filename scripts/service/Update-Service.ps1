@@ -34,6 +34,7 @@ $updateLock = [IO.FileStream]::new((Join-Path $backupRoot 'update.lock'),[IO.Fil
 $backup = Join-Path $backupRoot ([DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N'))
 $stateLock = $null; $workLock = $null; $serviceStopped = $false; $replaced = $false; $startedNewRuntime = $false; $wasRunning = $false
 $descriptionChanged = $false; $previousDescription = $null
+$replacementStartAttempted = $false
 try {
     Expand-Archive -LiteralPath $Package -DestinationPath $staging
     $candidate = Join-Path $staging 'media-taxi-current'
@@ -92,6 +93,9 @@ try {
     Set-Service -Name $ServiceName -Description $description
     $descriptionChanged = $true
     if ($wasRunning) {
+        # After this point the replacement can write new job states. Never launch
+        # an older binary against that live ledger as an automatic rollback.
+        $replacementStartAttempted = $true
         Start-Service -Name $ServiceName
         (Get-Service -Name $ServiceName).WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running,[TimeSpan]::FromSeconds(30))
         $deadline = [DateTime]::UtcNow.AddSeconds(30); $snapshot = $null
@@ -119,14 +123,17 @@ try {
     if ($stateLock) { $stateLock.Dispose(); $stateLock = $null }; if ($workLock) { $workLock.Dispose(); $workLock = $null }
     if ($replaced) {
         Stop-TaxiService $ServiceName
+        if ($replacementStartAttempted) {
+            Write-Warning "Replacement startup was attempted. New program files, INI and current job ledger were retained; automatic rollback/restart was skipped. Correct the reported problem and start this version, or apply a forward fix. Backup: $backup"
+            throw $failure
+        }
         if ($descriptionChanged) { Set-Service -Name $ServiceName -Description ([string]$previousDescription) }
         foreach ($relative in $incoming | Where-Object { $owned -notcontains $_ }) { $path = Assert-OwnedPath $InstallDirectory $relative; if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force } }
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $backup 'program') -File -Recurse -Force) {
             $relative = $file.FullName.Substring((Join-Path $backup 'program').Length + 1)
             $target = Assert-OwnedPath $InstallDirectory $relative; New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force | Out-Null; Copy-Item -LiteralPath $file.FullName -Destination $target -Force
         }
-        # Never roll back the live ledger. A new runtime may already have processed media.
-        Write-Warning "Program files restored; INI and current job ledger retained. Backup: $backup"
+        Write-Warning "Program files restored before replacement startup; INI and current job ledger retained. Backup: $backup"
     }
     if ($serviceStopped -and $wasRunning) { Start-Service -Name $ServiceName }
     throw $failure

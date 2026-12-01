@@ -38,4 +38,26 @@ public sealed class ActivityTests
         var sample = new ActivityEvent(new(2026,11,29,17,38,4,TimeSpan.Zero), LogLevel.Information, "Watch", "Detected");
         Assert.StartsWith("29-11-26 19:38:04 ==> [Watch]", sample.Format(TimeZoneInfo.FindSystemTimeZoneById("Asia/Jerusalem")));
     }
+    [Fact]
+    public void DuplicateAndAlreadyPresentAreExpectedOutcomesWithoutExceptionDetails()
+    {
+        var job = new JobRecord { OriginalName = "repeat.mxf" };
+        var before = JobActivity.Capture(job); job.IsDuplicate = true; job.DuplicateMatches.Add("Done/repeat.mxf");
+        var duplicate = Assert.Single(before.Changes(job, new Dictionary<string,string>()));
+        Assert.Equal(LogLevel.Warning, duplicate.Severity); Assert.Equal("Duplicate", duplicate.Component); Assert.Null(duplicate.Detail);
+        before = JobActivity.Capture(job); job.Location = SourceLocation.Duplicates; job.SourcePath = "Duplicates/repeat (1).mxf";
+        Assert.Contains("Duplicates/repeat (1).mxf", Assert.Single(before.Changes(job, new Dictionary<string,string>())).Message);
+        job.Destinations.Add(new() { Id = "tria" }); before = JobActivity.Capture(job); job.Destinations[0].CopyStatus = CopyState.Existing;
+        var existed = Assert.Single(before.Changes(job, new Dictionary<string,string>()));
+        Assert.Equal(LogLevel.Warning, existed.Severity); Assert.Contains("already exists", existed.Message); Assert.Null(existed.Detail);
+    }
+    [Fact]
+    public void NormalRemoteCleanupPendingIsInformationalButActualCleanupProblemsRemainWarnings()
+    {
+        var job = new JobRecord { OriginalName = "retire.mxf", Stage = JobStage.CleanupPending };
+        var before = JobActivity.Capture(job); job.Error = "Destination partial cleanup pending.";
+        Assert.Equal(LogLevel.Information, Assert.Single(before.Changes(job, new Dictionary<string,string>())).Severity);
+        before = JobActivity.Capture(job); job.Error = "Access denied to cleanup destination";
+        Assert.Equal(LogLevel.Warning, Assert.Single(before.Changes(job, new Dictionary<string,string>())).Severity);
+    }
 }

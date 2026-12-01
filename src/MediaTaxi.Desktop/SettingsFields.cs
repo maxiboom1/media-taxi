@@ -13,10 +13,25 @@ internal sealed partial class SettingsPanel
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, items.Any(f => f.Folder || f.Executable) ? 42 * scale : 0));
         var row = 0;
+        var updatingAutomaticDuplicates = false;
         foreach (var field in items)
         {
-            var key = field.FullKey; var value = document!.Get(key, field.Default);
-            void Edit(string text) { Changed(key, text); edited?.Invoke(field, text); }
+            var key = field.FullKey; var value = OperatorSettings.Value(document!, field);
+            void Edit(string text)
+            {
+                if (updatingAutomaticDuplicates) return;
+                Changed(key, text); edited?.Invoke(field, text);
+                if (key == "folders:watch" && string.IsNullOrWhiteSpace(document!.Get("folders:duplicates")))
+                {
+                    var target = table.Controls.OfType<TextBox>().FirstOrDefault(c => c.Name == "folders:duplicates");
+                    var duplicates = items.FirstOrDefault(f => f.FullKey == "folders:duplicates");
+                    if (target is null || duplicates is null) return;
+                    updatingAutomaticDuplicates = true;
+                    try { target.Text = OperatorSettings.Value(document, duplicates); }
+                    catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { target.Text = ""; }
+                    finally { updatingAutomaticDuplicates = false; }
+                }
+            }
             Control input;
             if (field.Boolean)
             {

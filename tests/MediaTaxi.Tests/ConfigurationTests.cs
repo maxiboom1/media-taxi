@@ -25,6 +25,7 @@ public sealed class ConfigurationTests
             """);
         var options = OptionsLoader.Load(config);
         Assert.Equal(System.IO.Path.Combine(t.Path, "watch"), options.Folders.Watch);
+        Assert.Equal(Path.Combine(t.Path, "watch", "Duplicates"), options.Folders.Duplicates);
         Assert.Single(options.Destinations); Assert.Equal(1, options.Workers.Native); Assert.False(options.Media.AllowNormalization);
         Assert.Equal(System.IO.Path.Combine(t.Path, "tools", "ffmpeg.exe"), options.Media.FfmpegPath);
         Assert.Contains("obsolete", Assert.Single(options.Warnings));
@@ -50,11 +51,36 @@ public sealed class ConfigurationTests
         Assert.Contains(key, Assert.Throws<InvalidDataException>(() => OptionsLoader.Load(path)).Message);
     }
     [Fact]
-    public void OutputInsideSourceIsRejected()
+    public void InternalStorageInsideSourceIsRejected()
     {
         using var t = new TemporaryFolder();
-        var config = new TaxiOptions { Folders = new() { Watch = t.Path + "/watch", Finished = t.Path + "/finished", Failed = t.Path + "/failed", Proxy = t.Path + "/watch/output", Work = t.Path + "/work", State = t.Path + "/state" }, Destinations = [new() { Id = "one", Path = t.Path + "/destination" }] };
+        var config = new TaxiOptions { Folders = new() { Watch = t.Path + "/watch", Finished = t.Path + "/finished", Failed = t.Path + "/failed", Proxy = t.Path + "/proxy", Work = t.Path + "/watch/work", State = t.Path + "/state" }, Destinations = [new() { Id = "one", Path = t.Path + "/destination" }] };
         Assert.Throws<InvalidDataException>(() => OptionsLoader.Validate(config));
+    }
+    [Fact]
+    public void ProxyAndDuplicatesMayBeSeparateStrictChildrenOfWatch()
+    {
+        using var fixture = new RecoveryFixture();
+        fixture.Options.Folders.Proxy = Path.Combine(fixture.Options.Folders.Watch, "Proxy");
+        OptionsLoader.Validate(fixture.Options);
+        Assert.Equal(Path.Combine(fixture.Options.Folders.Watch, "Duplicates"), fixture.Options.Folders.Duplicates);
+    }
+    [Theory]
+    [InlineData("Proxy", "Watch")]
+    [InlineData("Proxy", "Finished")]
+    [InlineData("Proxy", "Failed")]
+    [InlineData("Proxy", "Duplicates")]
+    [InlineData("Duplicates", "Watch")]
+    [InlineData("Duplicates", "Finished")]
+    [InlineData("Duplicates", "Failed")]
+    [InlineData("Duplicates", "Proxy")]
+    public void ManagedFoldersCannotEqualWatchOrOverlapEachOther(string child, string parent)
+    {
+        using var fixture = new RecoveryFixture(); var f = fixture.Options.Folders;
+        string Read(string key) => key switch { "Watch"=>f.Watch,"Finished"=>f.Finished,"Failed"=>f.Failed,"Proxy"=>f.Proxy,_=>f.Duplicates };
+        var target = parent == "Watch" ? f.Watch : Path.Combine(Read(parent), "nested");
+        if (child == "Proxy") f.Proxy = target; else f.Duplicates = target;
+        Assert.Throws<InvalidDataException>(() => OptionsLoader.Validate(fixture.Options));
     }
     [Fact]
     public void LogsCannotBecomeIncomingMedia()

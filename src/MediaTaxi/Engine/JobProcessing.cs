@@ -1,6 +1,7 @@
 using MediaTaxi.Domain;
 using MediaTaxi.Media;
 using MediaTaxi.Storage;
+using MediaTaxi.Inventory;
 
 namespace MediaTaxi.Engine;
 
@@ -9,7 +10,7 @@ public sealed partial class JobEngine
     private async Task DeliverAsync(JobRecord job, Configuration.DestinationOptions destination, CancellationToken ct)
     {
         var record = job.Destinations.First(d => d.Id == destination.Id);
-        if (record.CopyStatus is CopyState.Succeeded or CopyState.Failed) return;
+        if (record.CopyStatus is CopyState.Succeeded or CopyState.Existing or CopyState.Failed) return;
         await destinationSlots[destination.Id].WaitAsync(ct);
         try
         {
@@ -17,6 +18,11 @@ public sealed partial class JobEngine
             await using var slot = await AcquireAsync(copySlots, "copy", ct);
             ct.ThrowIfCancellationRequested();
             if (job.Retiring || !SourceMatches(job)) throw new OperationCanceledException("Source is no longer current.", ct);
+            if (record.CopyStatus == CopyState.NotAttempted && FreshPresence(destination, job.ClipName))
+            {
+                MarkExisting(job, record, true);
+                return;
+            }
             await destinationAccess.EnsureAsync(destination,ct).WaitAsync(TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds),ct);
             var target = Path.Combine(destination.Path, job.ClipName + ".clip");
             var partial = target + "." + job.Id + ".partial";
@@ -39,10 +45,31 @@ public sealed partial class JobEngine
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (CheckpointException) { throw; }
+        catch (DestinationExistsException)
+        {
+            MarkExisting(job, record, FreshPresence(destination, job.ClipName));
+            inventory.RequestRefresh(destination.Id);
+        }
         catch (Exception ex)
         { Update(job, () => { record.CopyStatus = CopyState.Failed; record.Error = DiagnosticText.Summary(ex.Message); record.ErrorDetail = DiagnosticText.Tail(ex.ToString()); }); }
         finally { destinationSlots[destination.Id].Release(); }
     }
+    private bool FreshPresence(Configuration.DestinationOptions destination, string clipName)
+    {
+        var snapshot = inventory.GetSnapshots().FirstOrDefault(s => s.Id == destination.Id);
+        if (snapshot is not { Ready: true }) return false;
+        var cached = inventoryIndexes.AddOrUpdate(snapshot.Id,
+            _ => (snapshot.Paths, InventoryMatching.BuildIndex(snapshot)),
+            (_, previous) => ReferenceEquals(previous.Paths, snapshot.Paths) ? previous : (snapshot.Paths, InventoryMatching.BuildIndex(snapshot)));
+        return cached.Index.Contains(InventoryMatching.Key(destination.InventoryFolder, clipName));
+    }
+    private void MarkExisting(JobRecord job, DestinationRecord record, bool confirmed) => Update(job, () =>
+    {
+        record.CopyStatus = CopyState.Existing; record.CopyProgress = null; record.PublishedUtc = null;
+        record.Error = record.ErrorDetail = null; record.InventoryConfirmed = confirmed;
+        if (confirmed) { record.Availability = Availability.OK; record.SeenOnline = true; }
+        else if (record.Availability == Availability.OK) record.Availability = Availability.Unknown;
+    });
     private async Task MoveFailedAsync(JobRecord job, CancellationToken ct)
     {
         if (job.Location != SourceLocation.Watch) return;

@@ -17,6 +17,20 @@ public sealed class DesktopConfigurationTests
         Assert.Contains(workers, f => f.FullKey == "media:allow_normalization" && f.Boolean);
         Assert.Contains(workers, f => f.FullKey == "media:threads" && f.Help.Contains("not a total CPU limit"));
         Assert.Equal(new[] { "logging:file_enabled", "logging:level", "logging:max_files", "logging:max_mib" }, OperatorSettings.Fields("Logging", catalog).Select(f => f.FullKey));
+        Assert.Contains(OperatorSettings.Fields("Folders", catalog), f => f.FullKey == "folders:duplicates" && f.Label == "Duplicates folder");
+    }
+    [Fact]
+    public void EmptyDuplicatesSettingUsesTheActualWatchInServiceAndGui()
+    {
+        using var fixture = new DesktopConfigFixture(); var document = new IniDocument(fixture.Path);
+        document.Set("folders:watch", "actual-watch"); document.Set("folders:duplicates", ""); document.Save();
+        var field = SettingsCatalog.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "media-taxi.example.ini"))).Single(f=>f.FullKey=="folders:duplicates");
+        var expected = Path.Combine(fixture.Root, "actual-watch", "Duplicates");
+        Assert.Equal(expected, OptionsLoader.Load(fixture.Path).Folders.Duplicates);
+        Assert.Equal(expected, OperatorSettings.Value(document, field));
+        document.Set("folders:duplicates", "separate-duplicates");
+        Assert.Equal(Path.Combine(fixture.Root,"separate-duplicates"), document.Save().Folders.Duplicates);
+        Assert.Equal("separate-duplicates", OperatorSettings.Value(document, field));
     }
     [Fact]
     public void GuiEditsPreserveHiddenValuesAndDestinationIdentities()

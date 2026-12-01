@@ -13,7 +13,26 @@ public sealed partial class JobEngine
         try
         {
             if (job.Retiring) return;
+            if (job.IsDuplicate) { await RouteDuplicateAsync(job, ct); return; }
             if (job.TerminalFailure) { await MoveFailedAsync(job, ct); return; }
+            if (job.Location == SourceLocation.Watch && !job.Wrapped)
+            {
+                string[] duplicates;
+                try { duplicates = ArchivedMatches(job.ClipName); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { WaitForSource(job, SourceWaitCode.SourceBlocked, "Done/Failed comparison unavailable: " + Media.DiagnosticText.Summary(ex.Message)); return; }
+                if (duplicates.Length > 0)
+                {
+                    if (job.WorkPath is not null || job.ArtifactPath is not null || job.CacheReservationBytes != 0)
+                    {
+                        ReleaseDeliveryCache(job);
+                        if (job.CacheState != CacheLifecycle.Released) return;
+                    }
+                    store.ReleaseClaims(job.Id);
+                    Update(job, () => { job.ProxyPath = null; MarkDuplicate(job, duplicates); });
+                    await RouteDuplicateAsync(job, ct); return;
+                }
+            }
             var needsDelivery = job.Destinations.Any(d => d.CopyStatus is CopyState.NotAttempted or CopyState.InProgress);
             if (job.Wrapped && needsDelivery && (job.ArtifactPath is null || !File.Exists(job.ArtifactPath)))
                 Update(job, () => { job.Wrapped = false; job.CacheState = CacheLifecycle.Lost; });
@@ -33,9 +52,7 @@ public sealed partial class JobEngine
                     if (!SourceMatches(job)) return;
                     var proxyPath = Path.Combine(options.Folders.Proxy, job.ClipName + ".mp4");
                     var finishedPath = Path.Combine(options.Folders.Finished, job.OriginalName);
-                    if (!job.Archived && File.Exists(finishedPath) || File.Exists(proxyPath) && store.Owner(proxyPath) != job.Id)
-                        throw new IOException("Name conflict: an archived source or local output already exists. Nothing was overwritten.");
-                    if (!store.Claim(proxyPath, job.Id, "proxy")) throw new IOException("Name conflict: output reserved by another source generation.");
+                    if (!job.Archived && File.Exists(finishedPath)) throw new IOException("An archive appeared during processing; it was retained.");
                     Update(job, () => { if (job.WaitCode != SourceWaitCode.CacheCapacity) ClearWait(job); job.ProxyPath = proxyPath; job.Stage = JobStage.Queued; job.Error = null; });
                     await using (var probing = await AcquireAsync(nativeSlots, "native", ct))
                     {

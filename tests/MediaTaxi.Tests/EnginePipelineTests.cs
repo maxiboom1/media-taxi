@@ -41,7 +41,7 @@ public sealed class EnginePipelineTests
         await fixture.WaitForAsync(j => j.Stage == "Done");
         var scan = new FolderScanner(fixture.Options).Scan();
         var archived = Assert.Single(scan.Files);
-        fixture.ScanSnapshotOverride = scan with { Files = scan.Files.Append(archived with { Path = Path.Combine(fixture.Options.Folders.Watch, "moving.mxf"), Location = SourceLocation.Watch }).ToArray() };
+        fixture.ScanSnapshotOverride = scan with { StartedUtc = DateTimeOffset.MinValue, Files = scan.Files.Append(archived with { Path = Path.Combine(fixture.Options.Folders.Watch, "moving.mxf"), Location = SourceLocation.Watch }).ToArray() };
         await fixture.ScanAsync();
         Assert.Single(fixture.AllJobs());
         Assert.Equal(1, fixture.Media.WrapCalls);
@@ -110,7 +110,7 @@ public sealed class EnginePipelineTests
         await using var fixture = new PipelineFixture();
         await fixture.AddWatchAsync("news.mxf");
         foreach (var destination in fixture.Options.Destinations.Take(failedDestinations))
-            await File.WriteAllTextAsync(Path.Combine(destination.Path, "news.clip"), "protected opener");
+            Directory.Delete(destination.Path);
 
         var job = await fixture.WaitForAsync(j => j.OriginalName == "news.mxf" && j.Stage == "Done");
         Assert.Equal("Finished", job.Location);
@@ -124,7 +124,7 @@ public sealed class EnginePipelineTests
         Assert.Equal("Released", job.CacheState);
         Assert.True(File.Exists(fixture.Proxy("news")));
         foreach (var destination in fixture.Options.Destinations.Take(failedDestinations))
-            Assert.Equal("protected opener", await File.ReadAllTextAsync(Path.Combine(destination.Path, "news.clip")));
+            Assert.False(Directory.Exists(destination.Path));
         var statistics = fixture.Engine.GetStatistics();
         Assert.Equal(1, statistics.Processed);
         Assert.Equal(1, statistics.NativeProcessed);
@@ -158,10 +158,10 @@ public sealed class EnginePipelineTests
         var archived = Path.Combine(fixture.Options.Folders.Finished, "news.mxf");
         await File.WriteAllTextAsync(archived, "yesterday source");
         await fixture.AddWatchAsync("news.mxf");
-        var job = await fixture.WaitForAsync(j => j.Stage == "Failed");
-        Assert.Contains("Name conflict", job.Error);
+        var job = await fixture.WaitForAsync(j => j.Stage == "Duplicate" && j.Location == "Duplicates");
+        Assert.Null(job.Error);
         Assert.Equal("yesterday source", await File.ReadAllTextAsync(archived));
-        Assert.True(File.Exists(Path.Combine(fixture.Options.Folders.Failed, "news.mxf")));
+        Assert.True(File.Exists(Path.Combine(fixture.Options.Folders.Duplicates, "news.mxf")));
         Assert.Equal(0, fixture.Media.PrepareCalls);
         Assert.Equal(2, fixture.AllJobs().Length);
     }
@@ -270,9 +270,9 @@ public sealed class EnginePipelineTests
         await using var fixture = new PipelineFixture();
         await fixture.AddWatchAsync("retry.mxf");
         var blocked = Path.Combine(fixture.Options.Destinations[0].Path, "retry.clip");
-        await File.WriteAllTextAsync(blocked, "protected");
+        Directory.Delete(fixture.Options.Destinations[0].Path);
         var original = await fixture.WaitForAsync(j => j.Stage == "Done");
-        File.Delete(blocked);
+        Directory.CreateDirectory(fixture.Options.Destinations[0].Path);
         await fixture.RestartAsync();
         await fixture.ScanAsync();
         await Task.Delay(150);

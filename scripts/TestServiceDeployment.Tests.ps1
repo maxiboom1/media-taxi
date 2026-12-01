@@ -6,12 +6,12 @@ $updateScript = Join-Path $PSScriptRoot 'service/Update-Service.ps1'
 
 Describe 'Versioned service description' {
     It 'uses only the operator service name and supplied version' {
-        (Get-TaxiServiceDescription '1.0.7') | Should Be "I/O Systems Media Taxi Ingest Service. Ver 1.0.7"
+        (Get-TaxiServiceDescription '1.0.8') | Should Be "I/O Systems Media Taxi Ingest Service. Ver 1.0.8"
         (Get-TaxiServiceDescription '2.3.4') | Should Match 'Ver 2\.3\.4$'
     }
     It 'rejects missing or invalid versions' {
         { Get-TaxiServiceDescription '' } | Should Throw
-        { Get-TaxiServiceDescription "1.0.7`nother" } | Should Throw
+        { Get-TaxiServiceDescription "1.0.8`nother" } | Should Throw
     }
 }
 
@@ -125,15 +125,24 @@ Describe 'Service update publication safety' {
         Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Uri.AbsolutePath -eq '/health/live' }
         $scm.Description | Should Be (Get-TaxiServiceDescription '1.0.0')
     }
-    It 'restores program files after startup failure without rolling back a changed ledger' {
+    It 'retains replacement files and ledger after startup was attempted instead of launching an older binary' {
         $script:running=$true; $script:failStartup=$true
         { & $updateScript -Package $zip -InstallDirectory $installed -ServiceName $serviceName } | Should Throw
-        (Get-Content -LiteralPath (Join-Path $installed 'owned.dll') -Raw).Trim() | Should Be 'old'
+        (Get-Content -LiteralPath (Join-Path $installed 'owned.dll') -Raw).Trim() | Should Be 'new'
         (Get-Content -LiteralPath (Join-Path $installed 'runtime/state/ledger.txt') -Raw).Trim() | Should Be 'new runtime ledger'
+        (Test-Path -LiteralPath (Join-Path $installed 'obsolete.dll')) | Should Be $false
+        Assert-MockCalled Start-Service -Times 1 -Exactly -Scope It
+        $scm.Description | Should Be (Get-TaxiServiceDescription '1.0.0')
+        Assert-MockCalled Set-Service -Times 1 -Exactly -Scope It
+    }
+    It 'restores old files only if replacement startup has not been attempted' {
+        $script:running=$true
+        Mock Set-Service { throw 'Registration update failed before startup' }
+        { & $updateScript -Package $zip -InstallDirectory $installed -ServiceName $serviceName } | Should Throw
+        (Get-Content -LiteralPath (Join-Path $installed 'owned.dll') -Raw).Trim() | Should Be 'old'
+        (Get-Content -LiteralPath (Join-Path $installed 'runtime/state/ledger.txt') -Raw).Trim() | Should Be 'original ledger'
         (Test-Path -LiteralPath (Join-Path $installed 'obsolete.dll')) | Should Be $true
-        Assert-MockCalled Start-Service -Times 2 -Exactly -Scope It
-        $scm.Description | Should Be 'Previous service description'
-        Assert-MockCalled Set-Service -Times 2 -Exactly -Scope It
+        Assert-MockCalled Start-Service -Times 1 -Exactly -Scope It
     }
     It 'rejects a tampered ZIP before stopping the installed service' {
         Add-Content -LiteralPath (Join-Path $packageRoot 'owned.dll') -Value 'tampered'

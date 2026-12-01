@@ -6,7 +6,8 @@ public sealed record JobView(string Id, string OriginalName, string ClipName, Da
     string Location, string Stage, double? Progress, string Mode, string MediaSummary,
     string? Error, string ProxyStatus, IReadOnlyList<DestinationView> Destinations,
     double? ProxyProgress = null, IReadOnlyDictionary<string, StageTiming>? Timings = null,
-    string? HiresPhase = null, string? CacheWaitReason = null, string? ProxyDeferralReason = null, string? CacheState = null, string? WaitCode = null, string? WaitReason = null, DateTimeOffset? WaitSinceUtc = null, bool Stalled = false, bool ProcessingComplete = false, string? MediaSummaryDetail = null);
+    string? HiresPhase = null, string? CacheWaitReason = null, string? ProxyDeferralReason = null, string? CacheState = null, string? WaitCode = null, string? WaitReason = null, DateTimeOffset? WaitSinceUtc = null, bool Stalled = false, bool ProcessingComplete = false, string? MediaSummaryDetail = null,
+    bool IsDuplicate = false, IReadOnlyList<string>? DuplicateMatches = null, string? DuplicatePath = null, string ActivityCategory = "OK");
 public sealed record JobsSnapshot(long Revision, string TimeZone, int ActiveCount, int OlderCount, IReadOnlyList<JobView> Jobs);
 public sealed record FolderHealth(string Id, string Path, bool Readable, bool Writable, long? FreeBytes, string? Error, DateTimeOffset? WriteCheckedUtc = null);
 public sealed record MediaHealth(bool Ready, string FfmpegVersion, string FfprobeVersion, string[] Capabilities, string? Error);

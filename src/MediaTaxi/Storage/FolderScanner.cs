@@ -4,14 +4,18 @@ using MediaTaxi.Domain;
 namespace MediaTaxi.Storage;
 
 public sealed record SourceFile(string Path, SourceLocation Location, long Size, DateTimeOffset WriteUtc, DateTimeOffset CreatedUtc);
-public sealed record FolderScan(bool Complete, IReadOnlyList<SourceFile> Files, IReadOnlyList<FolderHealth> Health);
+public sealed record FolderScan(bool Complete, IReadOnlyList<SourceFile> Files, IReadOnlyList<FolderHealth> Health, DateTimeOffset? StartedUtc = null);
 
 public sealed class FolderScanner(TaxiOptions options)
 {
     public FolderScan Scan()
+        => ScanRoots([(SourceLocation.Watch, options.Folders.Watch), (SourceLocation.Finished, options.Folders.Finished), (SourceLocation.Failed, options.Folders.Failed)], [options.Folders.Proxy, options.Folders.Duplicates]);
+    public FolderScan ScanDuplicates() => ScanRoots([(SourceLocation.Duplicates, options.Folders.Duplicates)]);
+    private static FolderScan ScanRoots(IEnumerable<(SourceLocation Location,string Path)> roots, string[]? excludedPaths = null)
     {
+        var started = DateTimeOffset.UtcNow;
         var files = new List<SourceFile>(); var health = new List<FolderHealth>(); var complete = true;
-        foreach (var (location, path) in new[] { (SourceLocation.Watch, options.Folders.Watch), (SourceLocation.Finished, options.Folders.Finished), (SourceLocation.Failed, options.Folders.Failed) })
+        foreach (var (location, path) in roots)
         {
             var own = new List<SourceFile>();
             try
@@ -19,7 +23,7 @@ public sealed class FolderScanner(TaxiOptions options)
                 // Enumerate completely before accepting this root's snapshot; never File.Exists(false) => deletion.
                 foreach (var name in Directory.EnumerateFiles(path, "*", new EnumerationOptions { IgnoreInaccessible = false, RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint }))
                 {
-                    if (Temporary(name)) continue;
+                    if (Temporary(name) || excludedPaths?.Any(path => string.Equals(Path.GetFullPath(name), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) == true) continue;
                     var f = new FileInfo(name); own.Add(new(f.FullName, location, f.Length, f.LastWriteTimeUtc, f.CreationTimeUtc));
                 }
                 health.Add(new(location.ToString(), path, true, false, null, null));
@@ -28,7 +32,7 @@ public sealed class FolderScanner(TaxiOptions options)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { complete = false; health.Add(new(location.ToString(), path, false, false, null, ex.Message)); }
         }
-        return new(complete, files, health);
+        return new(complete, files, health, started);
     }
     public static bool Temporary(string path)
     {

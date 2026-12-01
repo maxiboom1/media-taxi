@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.7 · Windows x64 broadcast ingest · 2026-11-30**
+**1.0.8 · Windows x64 broadcast ingest · 2026-12-01**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -104,10 +104,10 @@ Authentication is established before folder health checks and initial delivery. 
 
 The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), and runs as the selected operator account. The installer requires elevation and that account's Windows password; it passes a credential object to Windows, never a password in process arguments, logs or the INI. Service and operator use the same selected identity. Account password changes must also be applied to the service's Log On credentials in Windows Services. Local pipe access is limited to that identity, administrators and SYSTEM; network logons are denied.
 
-Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Failed updates restore the previous description alongside the program files; service identity, startup type and permissions remain intact.
+Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Service identity, startup type and permissions remain intact. Rollback before replacement startup restores the previous description with the program files.
 
 ```text
-I/O Systems Media Taxi Ingest Service. Ver 1.0.7
+I/O Systems Media Taxi Ingest Service. Ver 1.0.8
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -121,7 +121,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Uninstall-Service.ps1
 ```
 
-The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `UpdateBackups/MediaTaxi` beside the active INI. Temporary updater files use `UpdateStaging` beside that INI. Only the latest successful rollback backup is retained. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. On failure after replacement, program files are restored; the live ledger is never rolled back, because the new runtime may have already processed media. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
+The updater copies itself outside the installation, validates the selected ZIP's owned-file manifest/hashes, version and current INI before stopping anything, and asks connected GUI clients to close. Unsaved edits block the update. It stops the service, waits for process exit and obtains state/cache locks; then backs up owned binaries, INI and stopped SQLite state under `UpdateBackups/MediaTaxi` beside the active INI. Temporary updater files use `UpdateStaging` beside that INI. Only the latest successful rollback backup is retained. Only owned program files are replaced/removed; runtime, private INI, media and unrelated files remain intact. Updates restore the previous running/stopped state and verify version, management status and dashboard **liveness**, not storage readiness. External storage/server outages are reported without rejecting a working update. Failure before replacement startup restores old program files; the live ledger is never rolled back. Once replacement startup is attempted, retain the new program files and ledger and suppress automatic rollback/restart, because new persisted states may be incompatible with the old parser. Correct the reported fault and restart this version or apply a forward fix. There is no network updater, automatic download, version-comparison framework or older-version migration layer. Uninstall confirms and removes registration only, retaining all files/media.
 
 ### Program Files production deployment
 
@@ -143,6 +143,14 @@ Subsequent updates require no reinstall and use the registered ProgramData INI a
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Program Files\Media Taxi Ingest\service\Update-Service.ps1' -Package 'C:\ProgramData\Media Taxi Ingest\Updates\media-taxi-current.zip'
 ```
 
+For the **1.0.7 → 1.0.8 maintenance-window upgrade**, use the updater from the **new candidate's** `service` folder so the new state/rollback guard governs this update. From that extracted candidate directory, pass the installed target explicitly:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -InstallDirectory "$env:ProgramFiles\Media Taxi Ingest" -ConfigPath "$env:ProgramData\Media Taxi Ingest\media-taxi.ini" -Package 'C:\Downloads\media-taxi-current.zip'
+```
+
+Create/select the production Duplicates folder during that window (omitted/blank defaults beneath the active Watch folder). Development builds and sandbox tests do not execute this update or modify the installed service. A normal GUI launch targets the registered service; use an isolated GUI harness for development, not the production Restart controls.
+
 The service executable also supports `--status` (local management JSON), `--version`, `--validate-config`, `--config PATH` and `--service-name NAME` (default MediaTaxi; isolated tests use a separate name). Normal production operation is through SCM. Running the host directly is reserved for isolated development tests, not a second production engine. Service/GUI binaries are self-contained. Windows Event Viewer supplies host-level startup/crash diagnostics; normal activity retains the existing bounded live feed and configured file logs.
 
 ### Storage recovery timing
@@ -157,7 +165,7 @@ Healthy write/access checks remain every **60 seconds**, with normal source reco
 4. Copy compatible native compressed video without re-encoding. If enabled, normalize a supported incompatible source to the qualified target first; otherwise route it to Failed with Format mismatch.
 5. Reserve bounded temporary cache capacity on C: and write one job-owned delivery `.clip`. Native compressed video streams directly into validated records; only PCM is spooled to WAV. No native intermediate H.264 file is created.
 6. Move the successfully wrapped source to Finished. A failed source move must be resolved before either output branch starts.
-7. Queue independent destination deliveries. Attempt each destination once, with global and per-destination limits. Overlap local reads and the required SHA-256 checks with ordered network writes through three 1 MiB buffers; hash each payload byte once, flush, compare the remote byte length through filesystem metadata and publish the final name atomically. Never read remote video/audio or headers back for verification. A fresh attempt never overwrites or adopts an existing file; a persisted interrupted publication can reconcile an existing final of the expected byte length.
+7. Queue independent destination deliveries. Attempt each destination once, with global and per-destination limits. A fresh complete OGP match or an existing destination name records the distinct terminal **Existing** outcome; no file is overwritten. Otherwise overlap local reads and the required SHA-256 checks with ordered network writes through three 1 MiB buffers; hash each payload byte once, flush, compare the remote byte length through filesystem metadata and publish the final name atomically. Never read remote video/audio or headers back for verification. A persisted interrupted publication can reconcile an existing final of the expected byte length.
 8. Delete each delivery clip after its own destination attempts finish, including partial/all-copy failure. OGP confirmation and other jobs do not hold its cache. Generate `<clip-name>.mp4` from its Finished source through a separate queue. A running proxy finishes normally; by default no additional proxies start while high-resolution jobs wait for stability, cache, processing, archival or delivery. Source-absent jobs, terminal failures and OGP waits do not block proxy admission.
 
 New files join the native/normalization pipeline without waiting for earlier proxies or server copies. FIFO admission follows readiness for each stage, allowing a later native file to overtake a slow normalization. Proxy admission and worker assignment use the same lock as incoming registration. Native workers default to **1**, normalization to **1**, proxies to **1**, global copies to **4**, and copies per destination to **1**. A burst may finish all high-resolution deliveries while proxies remain queued. Proxy progress is separate from high-resolution progress; Probing means a worker is actually inspecting the source, while sources waiting for that worker show Pending.
@@ -168,9 +176,19 @@ After publication, request a fresh read-only OGP inventory without holding the c
 
 There is one automatic copy attempt per destination. A completed unsuccessful attempt is not retried after restart. There is no delayed delivery queue, automatic restoration or re-sync. Delivery clips are temporary and are not an operator archive. Original MXFs remain in Finished; another import requires a new managed arrival and an available output/destination name.
 
-Terminal ingest errors, unsupported formats and local name conflicts move the source to Failed. Failed-name collisions receive a unique suffix; the dashboard retains the original clip name. A source that physically cannot be moved stays visibly unresolved in the activity list and raises a system error. Rediscovery does not repeat conversion. A proxy failure after archival is reported separately and makes completion a warning; it never cancels high-resolution delivery or retries the proxy on restart. The original stays in Finished.
+Terminal ingest errors and unsupported formats move the source to Failed. An incoming clip name already present in Done/Failed follows the strict duplicate route below. Failed-name collisions receive a unique suffix; the dashboard retains the original clip name. A source that physically cannot be moved stays visibly unresolved in the activity list and raises a system error. Rediscovery does not repeat conversion. A proxy failure after archival is reported separately and makes completion a warning; it never cancels high-resolution delivery or retries the proxy on restart. The original stays in Finished. A foreign/unowned proxy is preserved and reported as a proxy conflict without preventing Hi-Res delivery.
 
-Existing archived sources and different local artifacts are never overwritten. To reuse a name, remove/archive its tracked source, allow two successful scans and owned local cleanup to finish, and resolve any destination-name conflict. Alternatively use a new basename. There is no resend control in this release.
+Existing archived sources and different local artifacts are never overwritten. To explicitly reprocess, cut the original out of Done/Failed back into Watch, allow two successful absence scans and owned local cleanup to finish, then normal ingest proceeds. Existing Tria clips are accepted through fresh OGP presence and remain untouched. Alternatively use a new basename. There is no resend control in this release.
+
+## Strict duplicate handling (1.0.8)
+
+A physical incoming file whose **clip stem** (filename without extension, case-insensitive) is already present in Done or Failed is quarantined. This is a name rule, not a content comparison: `NEWS.mov` and an archived `NEWS.mxf` share the output identity `NEWS`.
+
+The incoming row immediately shows yellow **Duplicate**. After normal stability/producer-lock checks, move only that incoming source to **Duplicates**. There is no five-second delay, Rebuild stage, media probe, conversion, proxy generation, delivery, inventory request or output repair for duplicates. The existing archived source and outputs remain untouched. Proxy/server boxes are neutral **—**. The tooltip identifies the matching Done/Failed path, quarantine path and instruction to cut the original from Done/Failed back into Watch to reprocess. Moving a quarantined copy back while an archived match remains produces another duplicate.
+
+The first quarantined file retains its incoming filename; further arrivals use `NEWS (1).mxf`, `NEWS (2).mxf`, etc. Allocation never overwrites an existing file. Persist the chosen target before moving so restart resumes that same move. Growing/locked inputs wait visibly; actual movement failures are red with actionable details. Duplicate routing consumes no conversion/copy slots, does not defer proxies and increments none of the media-processing/import counters.
+
+`folders.duplicates` is exposed in **Settings → Folders**. If omitted, both service and GUI derive **Watch/`Duplicates`** from the active Watch path. Relative explicit values resolve against the INI directory. Create this folder during deployment. It may be beneath Watch, but must not overlap Done, Failed, Proxy, state, cache or destinations. Quarantined sources are kept until operators/external automation remove them; Media Taxi has no duplicate purge timer. Their rows retire after confirmed removal and never own/delete the original clip's media. A Duplicates outage defers quarantine and duplicate retirement without stopping unrelated ingest when the normal source roots remain available.
 
 ## Native format and investigation
 
@@ -210,7 +228,8 @@ There is **no 72-hour expiry or 02:00 purge timer**. EditShare owns the nightly 
 | Watch | Waiting, processing or visibly unresolved |
 | Finished | Retain proxy and current destination availability; delivery clip already released |
 | Failed | Retain failed entry while source exists |
-| Absent from all three | Retire after two successful complete scans separated by the reconciliation interval |
+| Duplicates | Retain yellow duplicate receipt while its quarantined source exists; no media ownership |
+| Absent from tracked source locations | Retire after two successful relevant complete scans separated by the reconciliation interval |
 
 Source roots are scanned at the top level. Finished/Failed may be separate children of Watch and are excluded from incoming discovery. Temporary names and reparse points are excluded. A disconnected root, failed enumeration or unknown storage state pauses absence confirmation and cleanup; it never means an empty folder.
 
@@ -224,7 +243,11 @@ Destination partial cleanup uses the **persisted original temporary path** and i
 
 ## Dashboard and OGP availability
 
-The Activity page uses AMP Controller's charcoal/Segoe UI language and a pinned header/footer. The header shows Media Taxi Ingest without a logo. One unpaginated list includes every tracked source, sorted newest arrival first; inventory/progress updates do not change arrival ordering. Active/Older tabs, search, refresh controls, statistics cards and the clip-details dialog have been removed.
+The Activity page uses AMP Controller's charcoal/Segoe UI language, approved animated wordmark and pinned header/footer. One unpaginated list includes tracked sources, sorted newest arrival first; inventory/progress updates do not change arrival ordering. Active/Older tabs, search, refresh controls, statistics cards and the clip-details dialog have been removed.
+
+The bottom-right triangle on **Activity** opens **OK / Errors / Warnings** checkbox filters; the main Activity link retains normal navigation and does not reset filters. All are checked by default. Selections combine with OR; rows have one derived category with precedence Errors > Warnings > OK. Errors are actual red failures; Warnings include Duplicate, Transcoding/Transcoded, Existed, meaningful media warnings and unavailable/removed inventory. Ordinary waiting, probing, copying and proxy progress are OK activity, including yellow Copying boxes. Filtering uses semantic outcomes rather than colors, so green **OK / Existed** is a Warning.
+
+Browser-local selections survive reload/navigation, with a safe all-visible fallback if storage is unavailable/corrupt. Filtering renders the cached snapshot immediately; SSE keeps hidden jobs current. All unchecked shows **No categories selected**; an empty selection result shows **No matching activity**. Footer statistics/errors remain global. Any active filter gently pulses the whole Activity control between green and dark over three seconds, including on hosts with disabled visual effects. The menu supports keyboard operation, Escape and outside-click dismissal; fixed header/table geometry and scrolling remain stable.
 
 The table fills the available horizontal width. Rows are fixed at **42 px** and status boxes at **128 x 30 px**. Date stays 176 px; Processing, Proxy and each enabled destination stay 144 px. Clip Name and Clip Format share the remaining width equally, with a minimum of 360 px each. Column geometry depends on viewport width and configured destinations, never content. Up to four destinations use their configured names. Long content is ellipsized, with full text available on hover. Table headings stay visible while rows scroll; viewports narrower than the combined minimum widths scroll horizontally. Updates preserve row identity, focus and the current scroll anchor.
 
@@ -236,7 +259,7 @@ Each box contains one visible text line with left-to-right background progress:
 |---|---|
 | Processing | Detected during the copy-stability wait; Pending while queued; Probing during inspection. These are neutral without growing fill. Native grows green and stays Native/full green after wrapping. Transcoding grows yellow and finishes as Transcoded/full yellow. Failed/Blocked is solid red. |
 | Proxy | Pending/Queued/Untracked neutral; Working grows green; Ready full green; Failed red. |
-| Destination | Pending neutral; Copying grows yellow from bytes written. It stays full yellow/Copying after publication until fresh OGP confirms green OK. Copy failure is red Failed, including an existing-name conflict even when OGP sees that name. |
+| Destination | Pending neutral; Copying grows yellow from bytes written. It stays full yellow/Copying after publication until fresh OGP confirms green OK. Existing-name outcomes show green OK / Existed after fresh OGP. Genuine copy failures remain red. Duplicate receipts show neutral —. |
 
 Processing, proxy and destination outcomes are independent. A failed proxy or destination does not repaint a completed native wrap as a processing failure. Later Removed/Missing/Unknown states retain their meaning below. No resend or retry is added.
 
@@ -281,7 +304,7 @@ Proxies are **folder-only**. MP4 serving, Octopus registration, MOS messages, co
 | Section / keys | Valid values, units and defaults |
 |---|---|
 | `folders`: `watch`, `finished`, `failed` | Required existing distinct source roots. Finished/Failed may be children of Watch, not ancestors of it or each other. |
-| `folders`: `proxy`, `work` | Proxy output on D:; INI-only temporary work defaults to **runtime/work**, beside the INI. Keep the application on local C: storage. Separate roots. The obsolete `abekas` setting is ignored with a warning and is never probed for new work. |
+| `folders`: `proxy`, `work`, `duplicates` | Proxy may be a strict child of Watch. Duplicates defaults to Watch/`Duplicates` and may also be a strict child. Neither may equal Watch or overlap other source/output roots. INI-only temporary work defaults to **runtime/work**, beside the INI. The obsolete `abekas` setting is ignored with a warning. |
 | `cache`: `max_gib`, `min_free_gib` | Peak reservations **64 GiB** (0.1..86400); free disk reserve **32 GiB** (integer 0..65536). No spill to D:. |
 | `proxy`: `defer_while_hires_busy` | **true** (default) or false. Defer only new proxy starts; never suspend a running encoder. |
 | `folders`: `state` | INI-only local SQLite and single-instance lock directory; defaults to **runtime/state**, beside the INI, never a network share. |
@@ -407,11 +430,21 @@ Publish uses `.tools/dotnet` when present, otherwise `dotnet` from PATH. It stag
 
 The ZIP is always **`artifacts/media-taxi-current.zip`**, created from the clean staging tree with generic settings before private settings/runtime data are involved. It contains native SQLite, assets, README, VERSION, commented INI and the FFmpeg pair/licenses when supplied. The Windows GUI package includes the .NET/Windows Desktop/ASP.NET runtimes and requires no installed .NET runtime or Python. A program-file manifest allows removal of superseded owned binaries while preserving configuration/state. Publishing requires the GUI, service process and state/cache locks to be released. It validates the active INI, replaces the current ZIP, then removes all other generated children of this application's artifacts directory after absolute path/link checks. Current data/settings must be independent of those old directories first.
 
-Media Taxi is currently in **development**. Work and test the current version; do not build version-to-version compatibility/migration machinery or launch older Taxi versions for performance baselines unless explicitly requested. Current-version restart recovery, source ownership and user data/settings remain required. Service updates retain the latest rollback backup outside artifacts, as described above; no historical runtime comparisons or migrations are provided. Handle schema changes deliberately during development without promising support for older releases.
+Media Taxi entered **production on 2026-12-01**. Source/build work occurs independently of the installed Program Files/ProgramData runtime. Use separate development INI, SQLite, cache, logs, input/output folders and localhost ports; never run a test GUI's service controls against production. Heavy tests share host CPU/disk, so schedule them appropriately. `MEDIATAXI_SANDBOX` plus the FFmpeg/ffprobe test variables enable the opt-in four-MXF acceptance fixture: it copies top-level fixtures into a unique sandbox run, uses a local target and dynamic localhost HTTP/OGP ports, and exercises real native wrapping/proxies, numbered duplicates, explicit reimport/Existed and restart without SCM operations. Original fixtures remain untouched; outputs/report remain in the sandbox for inspection.
+
+Production updates occur only in the maintenance window. Back up stopped state/configuration and retain the authoritative ledger; never rebuild it or replay completed attempts. Rollback before replacement startup can restore old binaries. Once replacement startup is attempted, retain the new binaries/ledger on failure and apply a forward correction, rather than launching an older parser against new duplicate/Existing states. No historical runtime performance comparisons are needed.
 
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.8 — 2026-12-01
+
+- Add strict visible Duplicate quarantine by archived clip stem, stable numbered filenames and restart-safe movement, with configurable Duplicates folder and source-owned retention. Fix persistent Watch copies suppressed by archive-race safeguards. Duplicates perform no repair/conversion/delivery and do not reserve media outputs or inflate counters.
+- Accept already-present destination names as a distinct Existing outcome; fresh OGP shows green OK / Existed, without overwrite or imported-count inflation. Preserve genuine failures and independent proxy handling.
+- Add persistent Activity checkbox filters with semantic Errors/Warnings/OK categories, cached live rendering, accessible split navigation and a muted active-filter pulse. Support nested Proxy folders safely.
+- Publish stable source-symbol paths without developer Desktop directories. Reduce expected startup/cleanup/duplicate logging noise while retaining genuine diagnostics. Protect new state from unsafe older-binary rollback after replacement startup.
+- Validation passed 217 core checks (12 optional codec/vendor cases skipped), 19 Windows/GUI/symbol checks, 21 deployment-script checks and the browser logic suites. The opt-in four-MXF sandbox test passed real native/proxy delivery, numbered quarantine, explicit reimport/Existed and restart on separate localhost ports, preserving input fixtures. Production 1.0.7 remains installed and running for the later maintenance-window installation; interactive browser smoke testing remains an operator check.
 
 ### 1.0.7 — 2026-11-30
 

@@ -11,10 +11,10 @@ public sealed partial class JobEngine
         if (job.DeliveryCompleted) return;
         Update(job, () => { job.Stage = JobStage.Delivering; job.HiresPhase = HiresState.Delivering; job.Progress = null; });
         await Task.WhenAll(options.Destinations.Select(d => DeliverAsync(job, d, ct)));
-        var failed = job.Destinations.All(d => d.CopyStatus != CopyState.Succeeded);
+        var failed = job.Destinations.All(d => d.CopyStatus is not (CopyState.Succeeded or CopyState.Existing));
         Update(job, () => job.DeliveryCompleted = true, eventKind: failed ? "deliveryFailure" : null);
     }
-    private bool HiresBusy() => jobs.Values.Any(j => j.Managed && !j.Retiring && j.AbsentScans == 0 && !j.TerminalFailure && !j.DeliveryCompleted &&
+    private bool HiresBusy() => jobs.Values.Any(j => j.Managed && !j.IsDuplicate && !j.Retiring && j.AbsentScans == 0 && !j.TerminalFailure && !j.DeliveryCompleted &&
         (j.Location == SourceLocation.Watch || j.Location == SourceLocation.Finished && j.Wrapped));
     private void ScheduleProxies(CancellationToken ct)
     {
@@ -24,7 +24,7 @@ public sealed partial class JobEngine
             Mutate(batch =>
             {
                 var defer = options.Proxy.DeferWhileHiresBusy && HiresBusy();
-                foreach (var job in jobs.Values.Where(j => j.Managed && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
+                foreach (var job in jobs.Values.Where(j => j.Managed && !j.IsDuplicate && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
                              !j.TerminalFailure && j.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed)))
                 {
                     if (proxyRunning.ContainsKey(job.Id)) continue;
@@ -32,7 +32,7 @@ public sealed partial class JobEngine
                     job.ProxyDeferralReason = defer ? "High-resolution processing/delivery has priority" : "Waiting for proxy worker";
                 }
                 if (defer) return;
-                foreach (var job in jobs.Values.Where(j => j.Managed && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
+                foreach (var job in jobs.Values.Where(j => j.Managed && !j.IsDuplicate && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
                              !j.TerminalFailure && j.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed) && !proxyRunning.ContainsKey(j.Id))
                              .OrderBy(j => j.ProxyEligibleUtc ?? j.FirstSeenUtc))
                 {
@@ -75,6 +75,8 @@ public sealed partial class JobEngine
         {
             if (!SourceMatches(job)) throw new SourceGenerationChangedException();
             var output = job.ProxyPath ?? Path.Combine(options.Folders.Proxy, job.ClipName + ".mp4");
+            if (File.Exists(output) && store.Owner(output) != job.Id)
+                throw new IOException("Proxy name conflict: existing unowned proxy was retained.");
             if (!store.Claim(output, job.Id, "proxy")) throw new IOException("Proxy name is owned by another generation.");
             Update(job, () => { job.ProxyPath = output; job.Stage = JobStage.Proxy; job.ProxyProgress = null; });
             if (File.Exists(output) && await media.OwnsProxyAsync(output, job.Id, ct))

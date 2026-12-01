@@ -99,7 +99,7 @@ public sealed class CleanupReliabilityTests
         await Task.Delay(300);
         await engine.ReconcileAsync(default);
         Assert.True(engine.IsReady); Assert.NotNull(engine.GetSystem().SourceScanUtc);
-        Assert.Equal(1, calls); Assert.Equal(7, probes);
+        Assert.Equal(1, calls); Assert.Equal(8, probes);
     }
 
     [Fact]

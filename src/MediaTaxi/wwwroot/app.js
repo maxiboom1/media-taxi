@@ -2,12 +2,15 @@ import { byId, getJson, element, formatDate, connectEvents } from "/common.js";
 import { startShell, showRequestError, setShellSystem } from "/shell.js";
 import { createIndicator, updateIndicator, processingState, proxyState, destinationState } from "/indicators.js";
 import { attachTooltip } from "/tooltip.js";
+import { initializeActivityFilters, includesJob, selection, subscribeFilters } from "/activityFilters.js";
 
 const rows = new Map();
-let servers = [], columnKey = "", loading = false, requested = false, timer, lastRefresh = 0;
+let servers = [], columnKey = "", loading = false, requested = false, timer, lastRefresh = 0, latestSnapshot;
 const scroller = byId("activity-scroll"), body = byId("activity-body");
 
 function render(snapshot) {
+  latestSnapshot = snapshot;
+  const shown = snapshot.jobs.filter(includesJob);
   const columns = new Map(servers.map(server => [server.id, server]));
   for (const job of snapshot.jobs) for (const destination of job.destinations) if (!columns.has(destination.id)) columns.set(destination.id, destination);
   const destinations = [...columns.values()];
@@ -25,9 +28,9 @@ function render(snapshot) {
   const awayFromTop = scroller.scrollTop > 2;
   const anchor = awayFromTop ? [...body.children].find(row => row.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top + 36) : null;
   const anchorTop = anchor?.getBoundingClientRect().top;
-  const visible = new Set(snapshot.jobs.map(job => job.id));
+  const visible = new Set(shown.map(job => job.id));
   for (const [id, record] of rows) if (!visible.has(id)) { record.row.remove(); rows.delete(id); }
-  for (const [index, job] of snapshot.jobs.entries()) {
+  for (const [index, job] of shown.entries()) {
     let record = rows.get(job.id);
     if (!record) {
       const row = element("tr"); row.dataset.id = job.id;
@@ -60,9 +63,12 @@ function render(snapshot) {
     for (const destination of destinations) updateIndicator(record.destinations.get(destination.id).indicator, destinationState(job, destination.id));
     if (body.children[index] !== record.row) body.insertBefore(record.row, body.children[index] || null);
   }
-  byId("empty-state").hidden = snapshot.jobs.length > 0;
+  byId("empty-state").hidden = shown.length > 0;
+  byId("empty-state").textContent = selection().length === 0 ? "No categories selected" : snapshot.jobs.length ? "No matching activity" : "Waiting for incoming media";
   if (anchor?.isConnected) scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
 }
+initializeActivityFilters();
+subscribeFilters(() => { if (latestSnapshot) render(latestSnapshot); });
 
 async function refresh() {
   if (loading) { requested = true; return; }

@@ -1,8 +1,8 @@
 namespace MediaTaxi.Domain;
 
-public enum SourceLocation { Watch, Finished, Failed }
-public enum JobStage { Waiting, Queued, Probing, Wrapping, Transcoding, Delivering, Archiving, Proxy, Done, Failed, MoveFailed, CleanupPending, Existing }
-public enum CopyState { NotAttempted, InProgress, Succeeded, Failed }
+public enum SourceLocation { Watch, Finished, Failed, Duplicates }
+public enum JobStage { Waiting, Queued, Probing, Wrapping, Transcoding, Delivering, Archiving, Proxy, Done, Failed, MoveFailed, CleanupPending, Existing, Duplicate }
+public enum CopyState { NotAttempted, InProgress, Succeeded, Failed, Existing }
 public enum Availability { Unknown, OK, Missing, Removed }
 
 public sealed class JobRecord
@@ -18,6 +18,9 @@ public sealed class JobRecord
     public DateTimeOffset SourceCreatedUtc { get; set; }
     public DateTimeOffset StableSinceUtc { get; set; } = DateTimeOffset.UtcNow;
     public bool Managed { get; set; } = true;
+    public bool IsDuplicate { get; set; }
+    public List<string> DuplicateMatches { get; set; } = [];
+    public DateTimeOffset? LastSourceMoveUtc { get; set; }
     public JobStage Stage { get; set; } = JobStage.Waiting;
     public double? Progress { get; set; }
     public string Mode { get; set; } = "Unknown";

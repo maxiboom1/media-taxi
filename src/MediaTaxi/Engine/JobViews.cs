@@ -18,12 +18,14 @@ public sealed partial class JobEngine
         }
     }
     private JobView ToView(JobRecord j) => new(j.Id, j.OriginalName, j.ClipName, j.FirstSeenUtc, j.Location.ToString(), j.Stage.ToString(), j.Progress, j.Mode, SourceFormatLabel.Format(j.Inspection?.Probe, j.MediaSummary),
-        j.Error, j.ProxyStatus.Text(), options.Destinations.Select(d =>
+        j.Error, j.ProxyStatus.Text(), j.IsDuplicate ? Array.Empty<DestinationView>() : options.Destinations.Select(d =>
         {
             var record = j.Destinations.FirstOrDefault(r => r.Id == d.Id);
             return new DestinationView(d.Id, d.Name, record?.CopyStatus.ToString() ?? "NotAttempted", record?.Availability.ToString() ?? "Unknown", record?.Error, record?.InventoryConfirmed ?? false, record?.CopyStatus == CopyState.Succeeded ? 100 : record?.CopyProgress);
         }).ToArray(), j.ProxyProgress, new Dictionary<string, StageTiming>(j.Timings), j.HiresPhase.Text(), j.CacheWaitReason, j.ProxyDeferralReason, j.CacheState.Text(),
-        j.WaitCode.ToString(), j.WaitReason, j.WaitSinceUtc, IsStalled(j), j.Wrapped, j.Inspection?.Probe is { } p ? p.Summary + (p.Preparation is { } plan ? "\n" + string.Join("\n", plan.Warnings) : "") : j.MediaSummary);
+        j.WaitCode.ToString(), j.WaitReason, j.WaitSinceUtc, IsStalled(j), j.Wrapped, j.Inspection?.Probe is { } p ? p.Summary + (p.Preparation is { } plan ? "\n" + string.Join("\n", plan.Warnings) : "") : j.MediaSummary,
+        j.IsDuplicate, j.DuplicateMatches.ToArray(), j.IsDuplicate ? j.Location == SourceLocation.Duplicates ? j.SourcePath : j.MoveTarget : null,
+        ActivityClassification.Category(j));
     public JobDetail? GetJob(string id)
     {
         lock (gate) return jobs.TryGetValue(id, out var j) && !j.Retiring
@@ -41,13 +43,13 @@ public sealed partial class JobEngine
                 .Concat(scanError is not null ? [scanError] : Array.Empty<string>())
                 .Concat(jobs.Values.Where(j => !j.Retiring && j.Stage == JobStage.MoveFailed).Select(j => j.OriginalName + ": " + j.Error)).Distinct().ToArray();
             var pause = processingReady ? null : errors.FirstOrDefault() ?? "Required folders/media tools are not ready.";
-            var stages = jobs.Values.Where(j => j.Managed && !j.Retiring && j.Stage is not (JobStage.Done or JobStage.Existing or JobStage.Failed))
+            var stages = jobs.Values.Where(j => j.Managed && !j.Retiring && !(j.IsDuplicate && j.Location == SourceLocation.Duplicates) && j.Stage is not (JobStage.Done or JobStage.Existing or JobStage.Failed))
                 .GroupBy(j => j.Stage).OrderBy(group => group.Key).ToDictionary(group => group.Key.ToString(), group => group.Count());
 
             return new(AppVersion.Current, (DateTimeOffset.UtcNow - started).TotalSeconds, processingReady && checkpoints.Error is null, checkpoints.Error ?? pause, folders, mediaHealth, servers,
                 new Dictionary<string, int>(activeWorkers), jobs.Values.Count(j => !j.Retiring && j.Managed && j.Stage is JobStage.Waiting or JobStage.Queued), cleanup, errors, stages,
                 cacheMetrics, lastSourceScanUtc, jobs.Values.Where(j => !j.Retiring && !j.TerminalFailure && j.WaitCode != SourceWaitCode.None)
-                    .Select(j => $"{j.OriginalName}: {j.WaitReason} (since {j.WaitSinceUtc:O})" + (IsStalled(j) ? "; stalled; defers new proxies under strict priority" : "")).ToArray(),
+                    .Select(j => $"{j.OriginalName}: {j.WaitReason} (since {j.WaitSinceUtc:O})" + (IsStalled(j) ? j.IsDuplicate ? "; stalled duplicate move" : "; stalled; defers new proxies under strict priority" : "")).ToArray(),
                 checkpoints.Error, checkpoints.Pending, fileLog?.Health);
         }
     }

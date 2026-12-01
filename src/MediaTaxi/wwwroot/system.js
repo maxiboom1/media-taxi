@@ -1,5 +1,6 @@
 import { byId, element, badge, formatDate, formatBytes, formatUptime, connectEvents } from "/common.js";
 import { startShell, setShellSystem } from "/shell.js";
+import { initializeActivityFilters } from "/activityFilters.js";
 
 
 function cell(text, className) { return element("td", text, className); }
@@ -48,3 +49,4 @@ function renderSystem(system) {
 
 startShell(system => { renderSystem(system); });
 connectEvents(() => {});
+initializeActivityFilters();

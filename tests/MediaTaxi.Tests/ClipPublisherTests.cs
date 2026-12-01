@@ -23,7 +23,7 @@ public sealed class ClipPublisherTests
     {
         using var folder = new TemporaryFolder(); var source = Path.Combine(folder.Path, "local.clip"); var target = Path.Combine(folder.Path, "remote.clip");
         await File.WriteAllTextAsync(source, "source"); await File.WriteAllTextAsync(target, "banner");
-        await Assert.ThrowsAsync<IOException>(() => ClipPublisher.PublishAsync(source, target, target + ".partial", "unused", false, default));
+        await Assert.ThrowsAsync<DestinationExistsException>(() => ClipPublisher.PublishAsync(source, target, target + ".partial", "unused", false, default));
         Assert.Equal("banner", await File.ReadAllTextAsync(target));
     }
 
