@@ -6,7 +6,7 @@ public sealed record PreparedMedia(string VideoPath, string AudioPath, long Fram
     int AudioChannels, long TimecodeStartFrames, bool Native, string Summary);
 public sealed record ClipArtifact(string Path, string Sha256, string Uuid, string? HeaderSha256 = null, string? PayloadSha256 = null);
 public sealed record ProxyArtifact(string Path, string Sha256);
-public sealed record MediaInspection(bool Native, string Summary, MediaProbe? Probe = null);
+public sealed record MediaInspection(bool Native, string Summary, MediaProbe? Probe = null, Domain.SourceGeneration? ExpectedSource = null);
 public sealed record WrappedSource(ClipArtifact Artifact, long FrameCount);
 
 public interface IMediaService

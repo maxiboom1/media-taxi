@@ -18,6 +18,7 @@ export function processingState(job) {
 }
 export function proxyState(job) {
   if (job.isDuplicate) return state("—", "neutral", 0, "Duplicate: no proxy work is performed");
+  if (job.proxyStatus === "Skipped") return state("Skipped", "neutral", 0, job.downstreamSkipReason || "Not run because input processing terminated");
   if (job.proxyStatus === "Failed") return failed(job.error || "Proxy generation failed");
   if (job.proxyStatus === "Ready") return state("Ready", "green", 100, "Proxy completed");
   if (job.proxyStatus === "Working") return state("Working", "green", percent(job.proxyProgress), `Proxy: ${Math.round(percent(job.proxyProgress))}%`, false, true);
@@ -27,6 +28,7 @@ export function destinationState(job, id) {
   if (job.isDuplicate) return state("—", "neutral", 0, "Duplicate: no destination work is performed");
   const dest = job.destinations.find(item => item.id === id);
   if (!dest) return state("Unknown", "yellow", 100, "Destination information unavailable");
+  if (dest.copyStatus === "Skipped") return state("Skipped", "neutral", 0, dest.skipReason || job.downstreamSkipReason || "Not run because input processing terminated");
   if (dest.copyStatus === "Failed") return failed(dest.error);
   if (dest.copyStatus === "InProgress") return state("Copying", "yellow", percent(dest.copyProgress), `Copying: ${Math.round(percent(dest.copyProgress))}%`, false, true);
   if (dest.copyStatus === "Succeeded" && !dest.inventoryConfirmed) return state("Copying", "yellow", 100, "Copy published; waiting for fresh OGP presence");

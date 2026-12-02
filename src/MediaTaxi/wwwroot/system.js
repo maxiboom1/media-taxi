@@ -44,6 +44,7 @@ function renderSystem(system) {
     const item = element("div", null, "worker-count"); item.append(element("span", stageLabels[name] || name), element("strong", count)); return item;
   }) : [element("span", "No active jobs.", "muted")]));
   renderList("cleanup-list", system.cleanupPending, "No cleanup pending.");
+  byId("cleanup-deferred").textContent = (system.cleanupDeferred || []).join(" · ");
   renderList("error-list", system.errors, "No current system errors.");
 }
 

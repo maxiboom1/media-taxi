@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.8 · Windows x64 broadcast ingest · 2026-12-01**
+**1.0.9 · Windows x64 broadcast ingest · 2026-12-02**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -107,7 +107,7 @@ The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), an
 Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Service identity, startup type and permissions remain intact. Rollback before replacement startup restores the previous description with the program files.
 
 ```text
-I/O Systems Media Taxi Ingest Service. Ver 1.0.8
+I/O Systems Media Taxi Ingest Service. Ver 1.0.9
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -143,13 +143,13 @@ Subsequent updates require no reinstall and use the registered ProgramData INI a
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Program Files\Media Taxi Ingest\service\Update-Service.ps1' -Package 'C:\ProgramData\Media Taxi Ingest\Updates\media-taxi-current.zip'
 ```
 
-For the **1.0.7 → 1.0.8 maintenance-window upgrade**, use the updater from the **new candidate's** `service` folder so the new state/rollback guard governs this update. From that extracted candidate directory, pass the installed target explicitly:
+For a later **1.0.8 → 1.0.9 maintenance-window upgrade**, first qualify the source-storage provider's generation/handle behavior in an authorized location. Use the updater from the **new candidate's** `service` folder so its state/rollback guard governs the update. From that extracted candidate directory, pass the installed target explicitly:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -InstallDirectory "$env:ProgramFiles\Media Taxi Ingest" -ConfigPath "$env:ProgramData\Media Taxi Ingest\media-taxi.ini" -Package 'C:\Downloads\media-taxi-current.zip'
 ```
 
-Create/select the production Duplicates folder during that window (omitted/blank defaults beneath the active Watch folder). Development builds and sandbox tests do not execute this update or modify the installed service. A normal GUI launch targets the registered service; use an isolated GUI harness for development, not the production Restart controls.
+Retain the production Duplicates setting (omitted/blank defaults beneath the active Watch folder). Take a consistent stopped program/configuration/SQLite backup before replacement startup. Development builds and sandbox tests do not execute this update or modify the installed service. A normal GUI launch targets the registered service; use an isolated GUI harness for development, not the production Restart controls.
 
 The service executable also supports `--status` (local management JSON), `--version`, `--validate-config`, `--config PATH` and `--service-name NAME` (default MediaTaxi; isolated tests use a separate name). Normal production operation is through SCM. Running the host directly is reserved for isolated development tests, not a second production engine. Service/GUI binaries are self-contained. Windows Event Viewer supplies host-level startup/crash diagnostics; normal activity retains the existing bounded live feed and configured file logs.
 
@@ -258,10 +258,12 @@ Each box contains one visible text line with left-to-right background progress:
 | Box | Status and color |
 |---|---|
 | Processing | Detected during the copy-stability wait; Pending while queued; Probing during inspection. These are neutral without growing fill. Native grows green and stays Native/full green after wrapping. Transcoding grows yellow and finishes as Transcoded/full yellow. Failed/Blocked is solid red. |
-| Proxy | Pending/Queued/Untracked neutral; Working grows green; Ready full green; Failed red. |
-| Destination | Pending neutral; Copying grows yellow from bytes written. It stays full yellow/Copying after publication until fresh OGP confirms green OK. Existing-name outcomes show green OK / Existed after fresh OGP. Genuine copy failures remain red. Duplicate receipts show neutral —. |
+| Proxy | Pending/Queued/Untracked neutral; Working grows green; Ready full green; Failed red. Terminal input rejection makes work that cannot start neutral Skipped. |
+| Destination | Pending neutral; Copying grows yellow from bytes written. It stays full yellow/Copying after publication until fresh OGP confirms green OK. Existing-name outcomes show green OK / Existed after fresh OGP. Genuine copy failures remain red. Unattempted stages after terminal input rejection show neutral Skipped; duplicate receipts show neutral —. |
 
 Processing, proxy and destination outcomes are independent. A failed proxy or destination does not repaint a completed native wrap as a processing failure. Later Removed/Missing/Unknown states retain their meaning below. No resend or retry is added.
+
+Skipped is a read-only presentation of a stage that cannot run after terminal input failure, with the processing explanation available on hover/focus. It does not change persisted copy/proxy outcomes, queue admission or failure counters. Genuine stability/cache/worker waits and recoverable archive-move waits remain pending; already completed, failed or running stages retain their real status. The job API exposes `downstreamSkipReason` and destination `skipReason` alongside existing fields.
 
 Full clip errors appear in custom hover/focus tooltips, fetched from the read-only detail endpoint on demand. Long diagnostics are scrollable/selectable within the viewport; Escape dismisses them. Detailed errors retain the existing 64 KiB cap and never expand a row. The footer shows system/update problems with full messages on hover and compact 24-hour Imported, Native, Transcoded and Proxies counters. The former Live indicator only described the browser's SSE connection; connection problems now appear in the footer. System uses the shared shell and palette with the simplified health view described below.
 
@@ -349,9 +351,19 @@ File logging uses a bounded queue and rotation alongside the GUI operational jou
 
 SQLite stores cache lifecycle/ownership/reservations, independent high-resolution phase, expected frame count, header/payload integrity, source generations, immutable arrivals, stages, artifact ownership/hashes, copy outcomes, inventory observations and anonymous events. It is restart state, not a long-term catalogue. Keep it with its corresponding configured folders.
 
-Startup reconciles sources before resuming interrupted work. Reuse owned cached artifacts for unfinished initial deliveries and successful stages. A released delivery cache is normal; proxies resume from Finished independently. An unexpectedly lost cache is regenerated only if an unfinished initial delivery needs it. Previously completed successful and failed attempts are never repeated. Reconcile interrupted publication through the persisted attempt, expected byte length and independent fresh OGP presence; never repeat a completed failed destination attempt. Tria may rewrite XML when indexing, so no remote full-file hash is assumed. Incomplete job-owned work can be rebuilt. Removed sources do not resume publication. Once processing begins, a changed source fingerprint is a different generation. A source moved during a multi-folder scan does not create a phantom incoming job. Local cross-volume source moves still use integrity checks; these are separate from Tria delivery.
+Startup reconciles sources before resuming interrupted work. Reuse owned cached artifacts for unfinished initial deliveries and successful stages only when their media/source-generation association is verified. A released delivery cache is normal; proxies resume from Finished independently. An unexpectedly lost cache is regenerated only if an unfinished initial delivery needs it. Previously completed successful and failed attempts are never repeated. Reconcile interrupted publication through the persisted attempt, expected byte length and independent fresh OGP presence; never repeat a completed failed destination attempt. Tria may rewrite XML when indexing, so no remote media or header readback is used. Removed sources do not resume publication. A source moved during a multi-folder scan does not create a phantom incoming job.
+
+Media generation combines Windows volume/file identity with size and creation/write timestamps. Probe/wrap readers deny conflicting writes/deletes. After those readers close, archival reopens and verifies the same file, holding a short move lease through durable intent, handle-based rename, verification and durable completion. The same contract protects Failed and Duplicates routing. Same-volume moves add no media-copy/hash pass. Cross-volume movement copies from the verified handle into an exact job-owned partial, verifies its hash, records target identity, publishes without overwrite and deletes only the verified source handle. Interrupted moves cannot adopt an unrelated same-sized target.
+
+A replacement present before the move lease stops the old generation and its cache publication, while normal discovery handles the new arrival. Mutation during the short commit interval receives a sharing violation. Destination publication requires the verified archive/media association; proxies validate their actual inherited input handle before using saved inspection metadata. These checks do not hold a delete-blocking archive lease throughout delivery or proxy encoding.
+
+SQLite is retained on upgrade; it is never rebuilt from folders. An interrupted cache without a proven media/source identity is stopped explicitly for operator reimport, preserving its source and completed destination outcomes. Do not automatically repair old mixed-generation results or replay deliveries. Windows storage must support reliable file identity, sharing and handle-based movement; unsupported capabilities fail safely. Local NTFS is covered by this release's sandbox regressions. EditShare's provider and before-login service access still require a separately authorized storage acceptance check before deploying this version there.
 
 Slow destination-health probes do not block new source discovery, and unavailable shares do not spawn endless overlapping probes. Housekeeping revisits pending artifact deletion and unresolved source movement; it does not repeat encoding/delivery for terminal failures.
+
+Remote partial cleanup checks the currently enabled destination ID before authentication, metadata or deletion. Disabled/removed destinations and changed server/share endpoints retain dormant receipts with their exact historical path. They make no network calls, hold no worker slots/local output-name claims, and do not appear as active Cleanup pending errors. `/api/system.cleanupDeferred` and the System page expose the informational reasons; transitions are logged once. Saving settings applies this policy after Restart.
+
+Enabled cleanup authenticates with current destination credentials before checking the exact owned partial. A same-share folder change permits cleanup of that old exact path; a server/share change defers it. Success acknowledges only that receipt/path, preserving other failed or disabled receipts across restart. Re-enabling a matching endpoint resumes bounded partial housekeeping, never delivery. Completed destination clips and foreign files remain protected. Enabled access failures stay visible as genuine Cleanup pending errors.
 
 Rolling 24-hour events contain no filenames and survive detail cleanup:
 
@@ -396,6 +408,8 @@ Only uniquely owned remote `.partial` scratch files were created and removed. No
 
 ## Build, tests and packaging
 
+The 1.0.9 generation/cleanup suites use isolated temporary roots. Set `TEMP` and `TMP` to a dedicated local sandbox before running tests on a production host. `MEDIATAXI_EVIDENCE` optionally retains generation hashes/UUID/audio assertions. The opt-in twenty-file test additionally requires `MEDIATAXI_EXAMPLES` and qualified FFmpeg variables; it copies exactly twenty top-level MXFs into a new run, targets local storage and loopback simulated OGP, and preserves original fixtures. No service-control or EditShare/Tria access is part of that test. It requires enough free capacity for sources, local target clips and proxies; it is a correctness regression, not a network throughput benchmark.
+
 Stack: .NET 10 Windows Forms desktop entry point and reusable runtime library, Generic Host, ASP.NET Core/Kestrel, Microsoft.Data.Sqlite, external FFmpeg/ffprobe, plain HTML/CSS/JavaScript and SSE. Responsibilities are isolated:
 
 | Source directory | Responsibility |
@@ -437,6 +451,14 @@ Production updates occur only in the maintenance window. Back up stopped state/c
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.0.9 — 2026-12-02
+
+- Protect source generation through probing, wrapping, durable archive intent, handle-based movement and commit; verify archive/cache association before publication and the inherited source handle before proxy encoding. Apply the movement contract to Failed and Duplicates, preserve replacements, and stop ambiguous interrupted caches for explicit operator reimport without resetting SQLite or replaying completed attempts.
+- Show neutral Skipped with the terminal input reason for downstream stages that cannot run. Preserve real Pending, running, completed and failed outcomes, duplicate dashes, filtering and independent queues.
+- Defer disabled/removed or changed-endpoint partial cleanup before any authentication/metadata access. Authenticate eligible cleanup, acknowledge each exact receipt independently, release local claims and expose dormant reasons separately from active errors. No resend/re-sync is added.
+- Correct nested archive path normalization and late archive conflicts; drain cancellable local health probes on shutdown and map external build-symbol paths to the stable source prefix.
+- Validation passed 251 core checks (four opt-in cases skipped), 19 Windows/GUI/symbol checks, 21 mocked deployment-script checks and the dashboard/brand suites. A separate twenty-MXF regression delivered all 18 valid native clips with fresh simulated OGP and proxies, rejected both empty inputs with Skipped, and preserved fixtures. Real shortcut/text/ZIP rejection and valid-control/restart tests passed. Production 1.0.8 remains unchanged; EditShare provider and interactive UI acceptance remain separate checks.
 
 ### 1.0.8 — 2026-12-01
 

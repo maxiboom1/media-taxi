@@ -34,7 +34,8 @@ public sealed partial class JobEngine
         {
             state.Started = now;
             var generation = state.Generation;
-            state.Task = Task.Run(async () => (await action(), healthClock.GetUtcNow(), generation));
+            var cancellation = healthLifetime.Token;
+            state.Task = Task.Run(async () => { cancellation.ThrowIfCancellationRequested(); return (await action(), healthClock.GetUtcNow(), generation); });
             _ = state.Task.ContinueWith(_ => wakeEngine?.Invoke(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
         if (state.Task is not null && now - state.Started > TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds))
@@ -52,6 +53,13 @@ public sealed partial class JobEngine
             return Task.FromResult(probeFolder(id,path,true));
         },
             error => new FolderHealth(id, path, false, false, null, error), h => h.Readable && h.Writable);
+    }
+    private void DrainHealthChecks()
+    {
+        // Local write probes must finish before test/runtime storage is released. Never wait indefinitely on SMB.
+        var tasks = folderProbes.Values.Select(p => (Task?)p.Task).Append(mediaProbe.Task).Where(t => t is not null).Cast<Task>().ToArray();
+        try { Task.WhenAll(tasks).Wait(TimeSpan.FromSeconds(2)); }
+        catch (AggregateException) { } // Health failures/cancellation were already represented in runtime health.
     }
 
     private void InvalidateFolder(string path)

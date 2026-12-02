@@ -105,7 +105,7 @@ public sealed class SandboxAcceptanceTests
     private static async Task Wait(Func<bool> predicate, CancellationToken ct)
     { while (!predicate()) await Task.Delay(200, ct); }
 
-    private sealed class LocalInventory : IAsyncDisposable
+    internal sealed class LocalInventory : IAsyncDisposable
     {
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource stop;

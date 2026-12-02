@@ -76,7 +76,9 @@ public sealed class DuplicateRoutingTests
         var duplicate = fixture.Seed("receipt.mxf", SourceLocation.Watch, JobStage.Duplicate);
         duplicate.IsDuplicate = true; duplicate.DuplicateMatches = [original.SourcePath]; duplicate.Destinations.Clear(); duplicate.ProxyStatus = ProxyState.Untracked;
         duplicate.MoveTarget = Path.Combine(fixture.Options.Folders.Duplicates, "receipt (1).mxf"); duplicate.MoveLocation = SourceLocation.Duplicates;
-        Directory.CreateDirectory(fixture.Options.Folders.Duplicates); File.Copy(duplicate.SourcePath, duplicate.MoveTarget); fixture.Store.Save(duplicate);
+        Directory.CreateDirectory(fixture.Options.Folders.Duplicates); File.Copy(duplicate.SourcePath, duplicate.MoveTarget);
+        duplicate.MoveSourceGeneration = duplicate.SourceGeneration; duplicate.MoveTargetGeneration = SourceFileLease.Capture(duplicate.MoveTarget);
+        fixture.Store.Save(duplicate);
         using (var engine = fixture.CreateEngine())
         {
             await fixture.PumpUntilAsync(engine, () => fixture.Store.Load().Single(j => j.Id == duplicate.Id).Location == SourceLocation.Duplicates);

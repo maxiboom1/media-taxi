@@ -62,7 +62,7 @@ public sealed partial class MediaService
             "-movflags", "+faststart+use_metadata_tags", "-f", "mp4", temporary]);
         try
         {
-            await runner.RunSourceAsync(options.Media.FfmpegPath, args, source, options.Media.TimeoutSeconds, ct, duration, progress);
+            await runner.RunSourceAsync(options.Media.FfmpegPath, args, source, options.Media.TimeoutSeconds, ct, duration, progress, inspection?.ExpectedSource);
             ct.ThrowIfCancellationRequested();
             var sha = await FileOperations.HashAsync(temporary, ct);
             File.Move(temporary, output, false); progress?.Invoke(100); return new(output, sha);

@@ -170,6 +170,7 @@ public sealed class EngineRecoveryTests
         job.Destinations[0].CopyStatus = CopyState.Succeeded;
         job.MoveTarget = Path.Combine(fixture.Options.Folders.Finished, job.OriginalName); job.MoveLocation = SourceLocation.Finished;
         File.Copy(job.SourcePath, job.MoveTarget);
+        job.MoveSourceGeneration = job.SourceGeneration; job.MoveTargetGeneration = SourceFileLease.Capture(job.MoveTarget);
         await RecoveryMedia.WriteClipAsync(job.ArtifactPath!, job.Id);
         fixture.Store.SaveWithEvent(job, "processed");
         using var engine = fixture.CreateEngine();
@@ -188,7 +189,9 @@ public sealed class EngineRecoveryTests
         var job = fixture.Seed("rejected.mxf", SourceLocation.Watch, JobStage.MoveFailed);
         job.TerminalFailure = true; job.MoveLocation = SourceLocation.Failed;
         job.MoveTarget = Path.Combine(fixture.Options.Folders.Failed, job.OriginalName);
-        File.Copy(job.SourcePath, job.MoveTarget); fixture.Store.Save(job);
+        File.Copy(job.SourcePath, job.MoveTarget);
+        job.MoveSourceGeneration = job.SourceGeneration; job.MoveTargetGeneration = SourceFileLease.Capture(job.MoveTarget);
+        fixture.Store.Save(job);
         using var engine = fixture.CreateEngine();
         await fixture.PumpUntilAsync(engine, () => fixture.Store.Load().Any(j => j.Stage == JobStage.Failed));
         var restored = Assert.Single(fixture.Store.Load());
@@ -203,12 +206,18 @@ public sealed class EngineRecoveryTests
         using var temp = new TemporaryFolder();
         var source = Path.Combine(temp.Path, "source"); var target = Path.Combine(temp.Path, "target");
         await File.WriteAllTextAsync(source, "original"); await File.WriteAllTextAsync(target, "original");
-        await Assert.ThrowsAsync<IOException>(() => FileOperations.MoveVerifiedAsync(source, target, Guid.NewGuid().ToString("N"), default));
+        async Task Move(SourceGeneration? expected, bool resume)
+        {
+            using var lease = SourceFileLease.Move(source);
+            using var receipt = await VerifiedSourceMove.MoveAsync(lease, target, Guid.NewGuid().ToString("N"), expected, resume, _ => { }, default);
+        }
+        await Assert.ThrowsAsync<IOException>(() => Move(null, false));
+        await Assert.ThrowsAsync<IOException>(() => Move(null, true));
         await File.WriteAllTextAsync(target, "different");
-        await Assert.ThrowsAsync<IOException>(() => FileOperations.MoveVerifiedAsync(source, target, Guid.NewGuid().ToString("N"), default, true));
+        await Assert.ThrowsAsync<IOException>(() => Move(SourceFileLease.Capture(target), true));
         Assert.Equal("original", await File.ReadAllTextAsync(source)); Assert.Equal("different", await File.ReadAllTextAsync(target));
         await File.WriteAllTextAsync(target, "original");
-        await FileOperations.MoveVerifiedAsync(source, target, Guid.NewGuid().ToString("N"), default, true);
+        await Move(SourceFileLease.Capture(target), true);
         Assert.False(File.Exists(source)); Assert.Equal("original", await File.ReadAllTextAsync(target));
     }
 
@@ -300,7 +309,7 @@ public sealed class EngineRecoveryTests
 internal sealed class RecoveryFixture : IDisposable
 {
     private readonly TemporaryFolder temporary = new();
-    private readonly InventoryService inventory;
+    private InventoryService inventory;
     public TaxiOptions Options { get; }
     public JobStore Store { get; }
     public RecoveryMedia Media { get; } = new();
@@ -311,8 +320,9 @@ internal sealed class RecoveryFixture : IDisposable
         Options.Destinations.Add(new() { Id = "tria", Name = "TLV1", Path = Root("tria"), Host = "127.0.0.1" });
         Store = new(Options.Folders.State); inventory = new(Options, NullLogger<InventoryService>.Instance);
     }
-    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null, Action<string,string,string>? partialCleanup = null) =>
-        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock, partialCleanupOverride: partialCleanup);
+    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null, Action<string,string,string>? partialCleanup = null, MediaTaxi.Security.IDestinationAccess? access = null) =>
+        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock, partialCleanupOverride: partialCleanup, destinationAccessOverride: access);
+    public void RefreshInventory() { inventory.Dispose(); inventory = new(Options, NullLogger<InventoryService>.Instance); }
     public JobRecord Seed(string name, SourceLocation location, JobStage stage)
     {
         var root = location == SourceLocation.Watch ? Options.Folders.Watch : location == SourceLocation.Finished ? Options.Folders.Finished : Options.Folders.Failed;
@@ -320,6 +330,8 @@ internal sealed class RecoveryFixture : IDisposable
         var job = new JobRecord { OriginalName = name, ClipName = Path.GetFileNameWithoutExtension(name), SourcePath = path, Location = location, Stage = stage,
             StableSinceUtc = DateTimeOffset.UtcNow.AddMinutes(-1), SourceSize = f.Length, SourceWriteUtc = f.LastWriteTimeUtc, SourceCreatedUtc = f.CreationTimeUtc,
             Destinations = [new() { Id = "tria" }] };
+        job.SourceGeneration = job.MediaSourceGeneration = SourceFileLease.Capture(path);
+        if (location == SourceLocation.Finished) job.ArchivedMediaGeneration = job.SourceGeneration;
         Store.Save(job); return job;
     }
     public void ReserveOutputs(JobRecord job)

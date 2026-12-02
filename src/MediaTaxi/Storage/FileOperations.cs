@@ -79,27 +79,4 @@ public static class FileOperations
         }
         catch { try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } throw; }
     }
-    public static async Task MoveVerifiedAsync(string source, string destination, string jobId, CancellationToken ct, bool resumePublishedTarget = false)
-    {
-        if (File.Exists(destination))
-        {
-            if (!resumePublishedTarget) throw new IOException("Archive name conflict: destination already exists.");
-            var original = new FileInfo(source); var size = original.Length; var writeUtc = original.LastWriteTimeUtc; var createdUtc = original.CreationTimeUtc;
-            var originalHash = await HashAsync(source, ct);
-            if (await HashAsync(destination, ct) != originalHash) throw new IOException("Interrupted archive target differs from the source; both files were retained.");
-            original.Refresh();
-            if (!original.Exists || original.Length != size || original.LastWriteTimeUtc != writeUtc || original.CreationTimeUtc != createdUtc)
-                throw new IOException("Source changed during archive recovery; both files were retained.");
-            ct.ThrowIfCancellationRequested(); File.Delete(source); return;
-        }
-        try { File.Move(source, destination, overwrite: false); return; }
-        catch (IOException) when (!File.Exists(destination) && File.Exists(source)) { }
-        var before = new FileInfo(source); var length = before.Length; var write = before.LastWriteTimeUtc;
-        var hash = await HashAsync(source, ct); var partial = destination + "." + jobId + ".partial";
-        await CopyVerifiedAsync(source, destination, partial, hash, ct);
-        var after = new FileInfo(source);
-        if (after.Length != length || after.LastWriteTimeUtc != write || await HashAsync(source, ct) != hash)
-            throw new IOException("Source changed during cross-volume move; original retained.");
-        ct.ThrowIfCancellationRequested(); File.Delete(source);
-    }
 }

@@ -15,11 +15,12 @@ public sealed class WindowsInputProcess : IDisposable
     private WindowsInputProcess(Process process, SafeFileHandle output, SafeFileHandle error)
     { Process = process; Output = new(new FileStream(output, FileAccess.Read)); Error = new(new FileStream(error, FileAccess.Read)); }
 
-    public static WindowsInputProcess Start(string executable, IEnumerable<string> arguments, string source)
+    public static WindowsInputProcess Start(string executable, IEnumerable<string> arguments, string source, Domain.SourceGeneration? expected = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         // handle: requires a synchronous regular-file handle (not FILE_FLAG_OVERLAPPED).
         using var input = File.OpenHandle(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.SequentialScan);
+        if (expected is not null && Storage.SourceFileLease.Describe(input, source) != expected) throw new Storage.SourceGenerationChangedException();
         var sa = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Inherit = true };
         Check(CreatePipe(out var outRead, out var outWrite, ref sa, 0));
         using var outWriter = outWrite;

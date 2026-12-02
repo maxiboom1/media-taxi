@@ -76,8 +76,9 @@ public sealed class SourceGenerationTests
         var job = fixture.Seed("moved.mxf", SourceLocation.Watch, JobStage.Archiving);
         job.Wrapped = true; job.StableSinceUtc = DateTimeOffset.UtcNow;
         job.MoveTarget = Path.Combine(fixture.Options.Folders.Finished, job.OriginalName); job.MoveLocation = SourceLocation.Finished;
+        job.MoveSourceGeneration = job.SourceGeneration;
         File.Move(job.SourcePath, job.MoveTarget);
-        File.SetLastWriteTimeUtc(job.MoveTarget, DateTime.UtcNow.AddMinutes(-2)); fixture.Store.Save(job);
+        fixture.Store.Save(job);
         using var engine = fixture.CreateEngine(); await engine.ReconcileAsync(default);
         var restored = Assert.Single(fixture.Store.Load()); var target = new FileInfo(restored.SourcePath);
         Assert.Equal(job.Id, restored.Id); Assert.Equal(SourceLocation.Finished, restored.Location); Assert.True(restored.Archived);

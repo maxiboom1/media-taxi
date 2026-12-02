@@ -43,7 +43,7 @@ public sealed class FolderScanner(TaxiOptions options)
 
 public static class FolderAccess
 {
-    public static FolderHealth Check(string id, string path, bool testWrite)
+    public static FolderHealth Check(string id, string path, bool testWrite, CancellationToken cancellationToken = default)
     {
         string? probe = null;
         var readable = false;
@@ -53,6 +53,7 @@ public static class FolderAccess
             readable = true;
             if (testWrite)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 probe = Path.Combine(path, $".media-taxi-health-{Guid.NewGuid():N}.tmp");
                 using (var file = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough)) file.WriteByte(0);
                 File.Delete(probe); probe = null;

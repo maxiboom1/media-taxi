@@ -18,14 +18,17 @@ public sealed partial class JobEngine
         }
     }
     private JobView ToView(JobRecord j) => new(j.Id, j.OriginalName, j.ClipName, j.FirstSeenUtc, j.Location.ToString(), j.Stage.ToString(), j.Progress, j.Mode, SourceFormatLabel.Format(j.Inspection?.Probe, j.MediaSummary),
-        j.Error, j.ProxyStatus.Text(), j.IsDuplicate ? Array.Empty<DestinationView>() : options.Destinations.Select(d =>
+        j.Error, SkipReason(j) is not null && j.ProxyStatus is ProxyState.Pending or ProxyState.Queued ? "Skipped" : j.ProxyStatus.Text(), j.IsDuplicate ? Array.Empty<DestinationView>() : options.Destinations.Select(d =>
         {
             var record = j.Destinations.FirstOrDefault(r => r.Id == d.Id);
-            return new DestinationView(d.Id, d.Name, record?.CopyStatus.ToString() ?? "NotAttempted", record?.Availability.ToString() ?? "Unknown", record?.Error, record?.InventoryConfirmed ?? false, record?.CopyStatus == CopyState.Succeeded ? 100 : record?.CopyProgress);
+            var skip = record?.CopyStatus is null or CopyState.NotAttempted ? SkipReason(j) : null;
+            return new DestinationView(d.Id, d.Name, skip is not null ? "Skipped" : record?.CopyStatus.ToString() ?? "NotAttempted", record?.Availability.ToString() ?? "Unknown", record?.Error, record?.InventoryConfirmed ?? false, record?.CopyStatus == CopyState.Succeeded ? 100 : record?.CopyProgress, skip);
         }).ToArray(), j.ProxyProgress, new Dictionary<string, StageTiming>(j.Timings), j.HiresPhase.Text(), j.CacheWaitReason, j.ProxyDeferralReason, j.CacheState.Text(),
         j.WaitCode.ToString(), j.WaitReason, j.WaitSinceUtc, IsStalled(j), j.Wrapped, j.Inspection?.Probe is { } p ? p.Summary + (p.Preparation is { } plan ? "\n" + string.Join("\n", plan.Warnings) : "") : j.MediaSummary,
         j.IsDuplicate, j.DuplicateMatches.ToArray(), j.IsDuplicate ? j.Location == SourceLocation.Duplicates ? j.SourcePath : j.MoveTarget : null,
-        ActivityClassification.Category(j));
+        ActivityClassification.Category(j), SkipReason(j));
+    private static string? SkipReason(JobRecord job) => job.TerminalFailure && !job.IsDuplicate
+        ? "Not run because input processing terminated: " + (job.Diagnostic?.Summary ?? job.Error ?? "Input processing failed.") : null;
     public JobDetail? GetJob(string id)
     {
         lock (gate) return jobs.TryGetValue(id, out var j) && !j.Retiring
@@ -50,7 +53,9 @@ public sealed partial class JobEngine
                 new Dictionary<string, int>(activeWorkers), jobs.Values.Count(j => !j.Retiring && j.Managed && j.Stage is JobStage.Waiting or JobStage.Queued), cleanup, errors, stages,
                 cacheMetrics, lastSourceScanUtc, jobs.Values.Where(j => !j.Retiring && !j.TerminalFailure && j.WaitCode != SourceWaitCode.None)
                     .Select(j => $"{j.OriginalName}: {j.WaitReason} (since {j.WaitSinceUtc:O})" + (IsStalled(j) ? j.IsDuplicate ? "; stalled duplicate move" : "; stalled; defers new proxies under strict priority" : "")).ToArray(),
-                checkpoints.Error, checkpoints.Pending, fileLog?.Health);
+                checkpoints.Error, checkpoints.Pending, fileLog?.Health,
+                jobs.Values.SelectMany(j => j.Destinations).Where(d => d.TempPath is not null && d.CleanupDeferredReason is not null)
+                    .GroupBy(d => (d.Id, d.CleanupDeferredReason)).Select(g => $"{g.Key.Id}: {g.Count()} cleanup receipt(s) deferred — {g.Key.CleanupDeferredReason}").ToArray());
         }
     }
 }

@@ -87,7 +87,8 @@ public sealed partial class JobEngine
             else
             {
                 RemoveOwnedPartials(job);
-                var artifact = await MeasureAsync(job, "proxy", () => media.CreateSourceProxyAsync(job.SourcePath, job.Inspection, job.ExpectedFrameCount,
+                var inspection = job.Inspection is null ? null : job.Inspection with { ExpectedSource = job.SourceGeneration };
+                var artifact = await MeasureAsync(job, "proxy", () => media.CreateSourceProxyAsync(job.SourcePath, inspection, job.ExpectedFrameCount,
                     output, job.Id, p => Update(job, () => job.ProxyProgress = Math.Clamp(p, 0, 100), false), ct));
                 if (!SourceMatches(job)) throw new SourceGenerationChangedException();
                 Update(job, () => { job.ProxySha256 = artifact.Sha256; job.ProxyStatus = ProxyState.Ready; job.ProxyProgress = 100; }, eventKind: "proxy");

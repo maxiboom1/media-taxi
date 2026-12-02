@@ -25,9 +25,9 @@ class Node {
 const body = new Node("body"), document = new Node("document"), window = new Node("window");
 const html = fs.readFileSync(root + "index.html", "utf8");
 for (const page of [html, fs.readFileSync(root + "system.html", "utf8")]) {
-  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.8"/);
-  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.8" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
-  assert.match(page, /src="\/brand\.js\?v=1\.0\.8"/);
+  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.9"/);
+  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.9" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
+  assert.match(page, /src="\/brand\.js\?v=1\.0\.9"/);
   assert.doesNotMatch(page, /<h1>Media Taxi Ingest<\/h1>/);
 }
 const brandCss = fs.readFileSync(root + "styles.css", "utf8");
@@ -72,6 +72,13 @@ assert.equal(indicators.processingState({ stage: "Probing" }).progress, 0);
 assert.equal(indicators.processingState({ mode: "Transcoded", processingComplete: true }).label, "Transcoded");
 assert.equal(indicators.processingState({ mode: "Transcoded", processingComplete: true }).tone, "yellow");
 assert.equal(indicators.processingState({ mode: "Native", processingComplete: true, proxyStatus: "Failed", stage: "Done" }).tone, "green");
+const skipReason = "Not run because input processing terminated: Unsupported input";
+assert.deepEqual(JSON.parse(JSON.stringify(indicators.proxyState({ proxyStatus: "Skipped", downstreamSkipReason: skipReason }))),
+  { label: "Skipped", tone: "neutral", progress: 0, detail: skipReason, failure: false, active: false });
+assert.equal(indicators.destinationState({ destinations: [{ id: "skip", copyStatus: "Skipped", skipReason }] }, "skip").detail, skipReason);
+assert.equal(indicators.destinationState({ destinations: [{ id: "pending", copyStatus: "NotAttempted" }] }, "pending").label, "Pending");
+assert.equal(indicators.proxyState({ proxyStatus: "Ready", downstreamSkipReason: skipReason }).label, "Ready");
+assert.equal(indicators.proxyState({ proxyStatus: "Failed", downstreamSkipReason: skipReason }).tone, "red");
 for (const [availability, label] of [["Removed", "Removed"], ["Unknown", "Unknown"], ["Missing", "Missing"]])
   assert.equal(indicators.destinationState({ destinations: [{ ...destinations[0], availability }] }, "server-0").label, label);
 const copying = indicators.destinationState({ destinations: [{ ...destinations[0], inventoryConfirmed: false }] }, "server-0");

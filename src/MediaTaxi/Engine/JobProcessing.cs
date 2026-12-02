@@ -18,6 +18,7 @@ public sealed partial class JobEngine
             await using var slot = await AcquireAsync(copySlots, "copy", ct);
             ct.ThrowIfCancellationRequested();
             if (job.Retiring || !SourceMatches(job)) throw new OperationCanceledException("Source is no longer current.", ct);
+            VerifyPublicationSource(job);
             if (record.CopyStatus == CopyState.NotAttempted && FreshPresence(destination, job.ClipName))
             {
                 MarkExisting(job, record, true);
@@ -79,21 +80,27 @@ public sealed partial class JobEngine
             var resumePublished = job.MoveLocation == SourceLocation.Failed && job.MoveTarget is not null;
             var path = resumePublished ? job.MoveTarget! : Path.Combine(options.Folders.Failed, job.OriginalName);
             if (!resumePublished && File.Exists(path)) path = Path.Combine(options.Folders.Failed, $"{job.ClipName}__{DateTimeOffset.UtcNow:yyyyMMddTHHmmss}_{job.Id[..8]}{Path.GetExtension(job.OriginalName)}");
-            Update(job, () => { job.MoveTarget = path; job.MoveLocation = SourceLocation.Failed; });
-            await FileOperations.MoveVerifiedAsync(job.SourcePath, path, job.Id, ct, resumePublished);
-            CompleteMove(job, path, SourceLocation.Failed, () => { ClearWait(job); job.Stage = JobStage.Failed; job.MoveTarget = null; job.MoveLocation = null; });
+            await MoveSourceAsync(job, path, SourceLocation.Failed,
+                () => { ClearWait(job); job.Stage = JobStage.Failed; job.MoveTarget = null; job.MoveLocation = null; }, ct);
             ReleaseDeliveryCache(job);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (SourceGenerationChangedException)
+        { Update(job, () => { job.SourceSuperseded = true; job.Stage = JobStage.Failed; }); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Update(job, () => { job.Stage = JobStage.MoveFailed; job.Error = DiagnosticText.Summary($"{job.Diagnostic?.Summary ?? job.Error} | Could not move source to Failed: {ex.Message}"); }); }
     }
     private static bool SourceMatches(JobRecord j)
     {
-        try { var f = new FileInfo(j.SourcePath); return f.Exists && f.Length == j.SourceSize && f.LastWriteTimeUtc == j.SourceWriteUtc.UtcDateTime && f.CreationTimeUtc == j.SourceCreatedUtc.UtcDateTime; }
+        try
+        {
+            if (j.SourceSuperseded) return false;
+            var f = new FileInfo(j.SourcePath);
+            return f.Exists && f.Length == j.SourceSize && f.LastWriteTimeUtc == j.SourceWriteUtc.UtcDateTime && f.CreationTimeUtc == j.SourceCreatedUtc.UtcDateTime &&
+                (j.SourceGeneration is null || SourceFileLease.Capture(j.SourcePath) == j.SourceGeneration);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
-    private sealed class SourceGenerationChangedException() : IOException("Source generation changed; the replacement was not moved or quarantined by the old job.");
     private void Progress(JobRecord job, double progress) => Update(job, () => job.Progress = Math.Clamp(progress, 0, 99), persist: false);
     private async Task<IAsyncDisposable> AcquireAsync(SemaphoreSlim semaphore, string name, CancellationToken ct)
     {

@@ -1,7 +1,7 @@
 namespace MediaTaxi.Domain;
 
 public enum SourceLocation { Watch, Finished, Failed, Duplicates }
-public enum JobStage { Waiting, Queued, Probing, Wrapping, Transcoding, Delivering, Archiving, Proxy, Done, Failed, MoveFailed, CleanupPending, Existing, Duplicate }
+public enum JobStage { Waiting, Queued, Probing, Wrapping, Transcoding, Delivering, Archiving, Proxy, Done, Failed, MoveFailed, CleanupPending, Existing, Duplicate, CleanupDeferred }
 public enum CopyState { NotAttempted, InProgress, Succeeded, Failed, Existing }
 public enum Availability { Unknown, OK, Missing, Removed }
 
@@ -40,6 +40,13 @@ public sealed class JobRecord
     public string? CacheError { get; set; }
     public DateTimeOffset? ProxyEligibleUtc { get; set; }
     public SourceFingerprint? WatchedSource { get; set; }
+    public SourceGeneration? SourceGeneration { get; set; }
+    public SourceGeneration? MediaSourceGeneration { get; set; }
+    public SourceGeneration? ArchivedMediaGeneration { get; set; }
+    public SourceGeneration? MoveSourceGeneration { get; set; }
+    public SourceGeneration? MoveTargetGeneration { get; set; }
+    public bool SourceSuperseded { get; set; }
+    public bool UnverifiedSource { get; set; }
     public SourceWaitCode WaitCode { get; set; }
     public string? WaitReason { get; set; }
     public DateTimeOffset? WaitSinceUtc { get; set; }
@@ -76,6 +83,8 @@ public sealed class DestinationRecord
     public string? Error { get; set; }
     public string? TempPath { get; set; }
     public string? ErrorDetail { get; set; }
+    public string? CleanupDeferredReason { get; set; }
+    public string? CleanupError { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public double? CopyProgress { get; set; }
 }

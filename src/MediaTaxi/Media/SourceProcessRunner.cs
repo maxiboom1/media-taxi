@@ -6,7 +6,7 @@ namespace MediaTaxi.Media;
 public sealed partial class MediaProcessRunner
 {
     public async Task RunSourceAsync(string executable, IEnumerable<string> arguments, string source,
-        int timeoutSeconds, CancellationToken ct, double duration, Action<double>? progress)
+        int timeoutSeconds, CancellationToken ct, double duration, Action<double>? progress, Domain.SourceGeneration? expected = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -14,7 +14,7 @@ public sealed partial class MediaProcessRunner
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        using var child = WindowsInputProcess.Start(executable, arguments, source);
+        using var child = WindowsInputProcess.Start(executable, arguments, source, expected);
         var stdout = new StringBuilder(); var stderr = new StringBuilder();
         // Synchronous Windows pipes use dedicated draining tasks, including before first output.
         var output = Task.Run(() => DrainAsync(child.Output, stdout, OutputLimit, timeout.Token, line =>

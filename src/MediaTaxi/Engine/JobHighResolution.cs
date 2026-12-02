@@ -15,7 +15,8 @@ public sealed partial class JobEngine
             if (job.Retiring) return;
             if (job.IsDuplicate) { await RouteDuplicateAsync(job, ct); return; }
             if (job.TerminalFailure) { await MoveFailedAsync(job, ct); return; }
-            if (job.Location == SourceLocation.Watch && !job.Wrapped)
+            if (job.Location == SourceLocation.Watch && !job.Archived &&
+                !(job.MoveLocation == SourceLocation.Finished && job.MoveTargetGeneration is not null))
             {
                 string[] duplicates;
                 try { duplicates = ArchivedMatches(job.ClipName); }
@@ -38,8 +39,9 @@ public sealed partial class JobEngine
                 Update(job, () => { job.Wrapped = false; job.CacheState = CacheLifecycle.Lost; });
             if (!job.Wrapped)
             {
-                FileStream sourceGuard;
-                try { sourceGuard = new(job.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read); }
+                SourceFileLease sourceGuard;
+                try { sourceGuard = SourceFileLease.Read(job.SourcePath, job.SourceGeneration); }
+                catch (Exception ex) when (ex is SourceGenerationChangedException or SourceIdentityException) { throw; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     var sharing = ex is IOException && (ex.HResult & 0xffff) is 32 or 33;
@@ -47,9 +49,10 @@ public sealed partial class JobEngine
                         sharing ? "Source is still open for writing; waiting for the producer" : "Source blocked: " + Media.DiagnosticText.Summary(ex.Message));
                     return;
                 }
-                await using (sourceGuard)
+                using (sourceGuard)
                 {
                     if (!SourceMatches(job)) return;
+                    BindMediaSource(job, sourceGuard.Generation);
                     var proxyPath = Path.Combine(options.Folders.Proxy, job.ClipName + ".mp4");
                     var finishedPath = Path.Combine(options.Folders.Finished, job.OriginalName);
                     if (!job.Archived && File.Exists(finishedPath)) throw new IOException("An archive appeared during processing; it was retained.");
@@ -114,11 +117,10 @@ public sealed partial class JobEngine
                 ct.ThrowIfCancellationRequested();
                 if (!SourceMatches(job)) throw new SourceGenerationChangedException();
                 var target = Path.Combine(options.Folders.Finished, job.OriginalName);
-                var resume = job.MoveLocation == SourceLocation.Finished && string.Equals(job.MoveTarget, target, StringComparison.OrdinalIgnoreCase);
-                Update(job, () => { job.Stage = JobStage.Archiving; job.HiresPhase = HiresState.Archiving; job.MoveTarget = target; job.MoveLocation = SourceLocation.Finished; });
-                await MeasureAsync(job, "archive", () => FileOperations.MoveVerifiedAsync(job.SourcePath, target, job.Id, ct, resume));
-                CompleteMove(job, target, SourceLocation.Finished, () => { ClearWait(job); job.Archived = true; job.MoveTarget = null; job.MoveLocation = null; });
+                await MeasureAsync(job, "archive", () => MoveSourceAsync(job, target, SourceLocation.Finished,
+                    () => { ClearWait(job); job.Archived = true; job.Error = null; job.Diagnostic = null; job.MoveTarget = null; job.MoveLocation = null; }, ct));
             }
+            if (needsDelivery) VerifyPublicationSource(job);
             await DeliverOutputsAsync(job, ct);
             ReleaseDeliveryCache(job);
             Update(job, () => { job.HiresPhase = HiresState.Complete; job.Stage = job.ProxyStatus is ProxyState.Ready or ProxyState.Failed ? JobStage.Done : JobStage.Proxy; job.ProxyEligibleUtc ??= DateTimeOffset.UtcNow; job.Progress = null; });
@@ -126,7 +128,17 @@ public sealed partial class JobEngine
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (CheckpointException) { throw; }
         catch (SourceGenerationChangedException ex)
-        { SetJobError(job, ex); Update(job, () => { ClearWait(job); job.TerminalFailure = true; job.Stage = JobStage.Failed; job.HiresPhase = HiresState.Failed; job.Progress = null; }); }
+        {
+            SetJobError(job, ex);
+            Update(job, () => { ClearWait(job); job.SourceSuperseded = true; job.TerminalFailure = true; job.Stage = JobStage.Failed; job.HiresPhase = HiresState.Failed; job.Progress = null; });
+            ReleaseDeliveryCache(job);
+        }
+        catch (SourceIdentityException ex)
+        {
+            SetJobError(job, ex);
+            Update(job, () => { ClearWait(job); job.UnverifiedSource = true; job.TerminalFailure = true; job.Stage = JobStage.Failed; job.HiresPhase = HiresState.Failed; job.Progress = null; });
+            ReleaseDeliveryCache(job);
+        }
         catch (Exception ex) when (job.Stage == JobStage.Archiving && (ex is IOException or UnauthorizedAccessException))
         {
             SetJobError(job, ex);
@@ -148,6 +160,7 @@ public sealed partial class JobEngine
 
     private async Task WrapSourceAsync(JobRecord job, CancellationToken ct)
     {
+        using var source = SourceFileLease.Read(job.SourcePath, job.MediaSourceGeneration ?? throw new SourceIdentityException("Media source identity is unavailable."));
         Update(job, () => { job.Stage = job.Inspection!.Native ? JobStage.Wrapping : JobStage.Transcoding; job.HiresPhase = job.Inspection!.Native ? HiresState.Wrapping : HiresState.Transcoding; job.CacheState = CacheLifecycle.Working; });
         using var quota = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var operation = MeasureAsync(job, "wrap", () => media.WrapSourceAsync(job.SourcePath, job.Inspection!, job.WorkPath!, job.ArtifactPath!, job.Id, p => Progress(job, p), quota.Token));

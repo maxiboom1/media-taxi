@@ -63,15 +63,16 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     private int disposed;
 
     public JobEngine(TaxiOptions options, JobStore store, IMediaService media, InventoryService inventory, ILogger<JobEngine> logger,
-        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null, TimeProvider? healthClock = null, Action<string, string, string>? partialCleanupOverride = null)
+        Func<FolderScan>? scanOverride = null, Func<string, string, bool, FolderHealth>? folderProbeOverride = null, Action<IReadOnlyList<JobCheckpoint>>? checkpointOverride = null, Diagnostics.RollingFileLogger? fileLog = null, Diagnostics.ActivityFeed? activity = null, TimeProvider? healthClock = null, Action<string, string, string>? partialCleanupOverride = null, Security.IDestinationAccess? destinationAccessOverride = null)
     {
         this.options = options; this.store = store; this.media = media; this.inventory = inventory; this.logger = logger;
         this.healthClock = healthClock ?? TimeProvider.System;
-        destinationAccess = new Security.DestinationAccess(options);
+        destinationAccess = destinationAccessOverride ?? new Security.DestinationAccess(options);
         cleanupDestinationPartial = partialCleanupOverride ?? DestinationPartialCleanup.Remove;
         this.activity = activity; destinationNames = options.Destinations.ToDictionary(d => d.Id, d => d.Name);
         scanSources = scanOverride ?? new FolderScanner(options).Scan;
-        probeFolder = folderProbeOverride ?? FolderAccess.Check;
+        var healthToken = healthLifetime.Token;
+        probeFolder = folderProbeOverride ?? ((id, path, write) => FolderAccess.Check(id, path, write, healthToken));
         jobs = store.Load().ToDictionary(j => j.Id);
         cache = new(options); this.fileLog = fileLog;
         statistics = store.Statistics();
@@ -85,6 +86,13 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             job.ProcessedCheckpoint |= job.Wrapped;
             if (job.ProxyStatus == ProxyState.Working) job.ProxyStatus = ProxyState.Queued;
             if (job.DeliveryCompleted) job.HiresPhase = HiresState.Complete;
+            if (job.MediaSourceGeneration is null && job.Wrapped && !job.TerminalFailure &&
+                (!job.DeliveryCompleted || job.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed)))
+            {
+                job.TerminalFailure = true; job.UnverifiedSource = true; job.Stage = JobStage.Failed; job.HiresPhase = HiresState.Failed;
+                job.Error = "Interrupted media has no verified source identity. Preserve the source and reimport it explicitly.";
+                store.Save(job);
+            }
         }
         foreach (var job in jobs.Values.Where(j => j.Managed && j.Location == SourceLocation.Watch && !j.TerminalFailure && !j.Wrapped &&
                      j.Stage is JobStage.Probing or JobStage.Transcoding or JobStage.Wrapping))
@@ -234,7 +242,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                      (j.DeliveryCompleted || j.TerminalFailure) && j.CacheState != CacheLifecycle.Released)) ReleaseDeliveryCache(job);
         if (!IsReady) return;
         List<JobRecord> eligible;
-        lock (gate) eligible = jobs.Values.Where(j => !j.Retiring && j.Managed && j.AbsentScans == 0 &&
+        lock (gate) eligible = jobs.Values.Where(j => !j.Retiring && j.Managed && !j.UnverifiedSource && j.AbsentScans == 0 &&
             (j.Location == SourceLocation.Watch && (j.Stage is JobStage.Waiting or JobStage.Queued or JobStage.MoveFailed or JobStage.Duplicate || j.Wrapped) || j.Location == SourceLocation.Finished && j.Wrapped && !j.DeliveryCompleted && !j.TerminalFailure) &&
             DateTimeOffset.UtcNow - j.StableSinceUtc >= TimeSpan.FromSeconds(options.Timing.StabilitySeconds)).OrderBy(j => j.FirstSeenUtc).ToList();
         foreach (var job in eligible)
@@ -283,14 +291,22 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                 string.Equals(j.SourcePath, f.Path, StringComparison.OrdinalIgnoreCase));
             if (existing is not null)
             {
+                existing.SourceGeneration = null; existing.MediaSourceGeneration = null;
                 RefreshSource(existing, f); existing.StableSinceUtc = DateTimeOffset.UtcNow; batch.Add(JobCheckpoint.Save(existing));
                 continue;
             }
             // Interrupted archive move: ownership follows its committed target without re-ingestion.
-            existing = jobs.Values.FirstOrDefault(j => !j.Retiring && string.Equals(j.MoveTarget, f.Path, StringComparison.OrdinalIgnoreCase) && j.SourceSize == f.Size &&
+            existing = jobs.Values.FirstOrDefault(j => !j.Retiring && MatchesMoveTarget(j, f) &&
                 !files.Any(source => SameSourceGeneration(j, source)));
             if (existing is not null)
-            { RefreshSource(existing, f); existing.Archived = f.Location == SourceLocation.Finished; existing.Stage = existing.IsDuplicate ? JobStage.Duplicate : existing.Stage; existing.MoveTarget = null; existing.MoveLocation = null; batch.Add(JobCheckpoint.Save(existing)); continue; }
+            {
+                existing.SourceGeneration = existing.MoveTargetGeneration ?? existing.MoveSourceGeneration;
+                if (f.Location == SourceLocation.Finished) existing.ArchivedMediaGeneration = existing.MoveSourceGeneration;
+                RefreshSource(existing, f); existing.Archived = f.Location == SourceLocation.Finished;
+                existing.Stage = existing.IsDuplicate ? JobStage.Duplicate : existing.Stage;
+                existing.MoveTarget = null; existing.MoveLocation = null; existing.MoveSourceGeneration = null; existing.MoveTargetGeneration = null;
+                batch.Add(JobCheckpoint.Save(existing)); continue;
+            }
             // Publication may have committed just before a cross-volume move crashed.
             // Keep its target reserved while the original still exists, so the worker
             // can verify both copies and finish the existing move instead of ingesting it.
@@ -319,9 +335,14 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
                 $"\"{j.OriginalName}\" clip name already exists in Done/Failed: {string.Join("; ", j.DuplicateMatches)}. Moving this incoming copy to Duplicates.", j.Id, j.OriginalName));
         }
     }
-    private static bool SameSourceGeneration(JobRecord job, SourceFile file) =>
-        string.Equals(job.SourcePath, file.Path, StringComparison.OrdinalIgnoreCase) && job.SourceSize == file.Size &&
-        job.SourceWriteUtc == file.WriteUtc && job.SourceCreatedUtc == file.CreatedUtc;
+    private static bool SameSourceGeneration(JobRecord job, SourceFile file)
+    {
+        if (job.SourceSuperseded || !string.Equals(job.SourcePath, file.Path, StringComparison.OrdinalIgnoreCase) || job.SourceSize != file.Size ||
+            job.SourceWriteUtc != file.WriteUtc || job.SourceCreatedUtc != file.CreatedUtc) return false;
+        var activeIdentity = job.Location == SourceLocation.Watch || job.Managed && !job.TerminalFailure &&
+            (!job.DeliveryCompleted || job.ProxyStatus is ProxyState.Pending or ProxyState.Queued or ProxyState.Working);
+        return !activeIdentity || job.SourceGeneration is null || SourceMatches(job);
+    }
 
     private static void RefreshSource(JobRecord job, SourceFile source)
     {
@@ -330,13 +351,14 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         if (source.Location == SourceLocation.Watch) job.WatchedSource = new(source.Path, source.Size, source.WriteUtc, source.CreatedUtc);
     }
 
-    private void CompleteMove(JobRecord job, string target, SourceLocation location, Action finish)
+    private void CompleteMove(JobRecord job, string target, SourceLocation location, SourceMoveReceipt receipt, Action finish)
     {
-        var file = new FileInfo(target); file.Refresh();
-        if (!file.Exists) throw new IOException("Moved source is no longer available.");
-        var source = new SourceFile(file.FullName, location, file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc);
+        var source = new SourceFile(Path.GetFullPath(target), location, receipt.Target.Size, receipt.Target.WriteUtc, receipt.Target.CreatedUtc);
         Update(job, () =>
         {
+            job.SourceGeneration = receipt.Target;
+            if (location == SourceLocation.Finished) job.ArchivedMediaGeneration = receipt.Source;
+            job.MoveSourceGeneration = null; job.MoveTargetGeneration = null;
             RefreshSource(job, source); job.LastSourceMoveUtc = DateTimeOffset.UtcNow;
             if (location is SourceLocation.Finished or SourceLocation.Failed)
                 archivedFiles = archivedFiles.Where(f => !string.Equals(f.Path, target, StringComparison.OrdinalIgnoreCase)).Append(source).ToArray();
@@ -347,7 +369,9 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
     public override void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        healthLifetime.Cancel(); healthLifetime.Dispose();
+        healthLifetime.Cancel();
+        DrainHealthChecks();
+        healthLifetime.Dispose();
         foreach (var item in running.Values.Concat(proxyRunning.Values))
             try { item.Cancellation.Cancel(); } catch (ObjectDisposedException) { }
         checkpoints.Dispose(); cache.Dispose();

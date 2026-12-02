@@ -5,7 +5,9 @@ namespace MediaTaxi.Engine;
 
 public sealed partial class JobEngine
 {
-    private Task<Exception?>? destinationCleanupTask;
+    private sealed record CleanupResult(string Id, string Path, string? Error);
+    private enum CleanupDisposition { Complete, Pending, Deferred }
+    private Task<CleanupResult[]>? destinationCleanupTask;
     private string? destinationCleanupJob;
     private async Task RetireAbsentAsync(IReadOnlyList<SourceFile> snapshot, CancellationToken ct)
     {
@@ -15,11 +17,12 @@ public sealed partial class JobEngine
         {
             foreach (var job in jobs.Values)
             {
+                if (job.Retiring) continue; // Already confirmed absent; dormant receipts need no repeated absence writes.
                 // Quarantine storage is independently scanned. An inaccessible or
                 // stale optional root never means its receipt was removed.
                 if (job.IsDuplicate && (job.Location == SourceLocation.Duplicates || job.MoveLocation == SourceLocation.Duplicates) && !duplicateScanFresh) continue;
                 var present = snapshot.Any(f => SameSourceGeneration(job, f));
-                var movePresent = job.MoveTarget is not null && snapshot.Any(f => string.Equals(f.Path, job.MoveTarget, StringComparison.OrdinalIgnoreCase) && f.Size == job.SourceSize);
+                var movePresent = snapshot.Any(f => MatchesMoveTarget(job, f));
                 if (present || movePresent) { job.AbsentScans = 0; job.LastAbsentScanUtc = null; continue; }
                 if (job.LastAbsentScanUtc is null || DateTimeOffset.UtcNow - job.LastAbsentScanUtc >= TimeSpan.FromSeconds(options.Timing.ReconcileSeconds))
                 { job.AbsentScans++; job.LastAbsentScanUtc = DateTimeOffset.UtcNow; batch.Add(JobCheckpoint.Save(job)); }
@@ -49,7 +52,18 @@ public sealed partial class JobEngine
                 // Remote housekeeping must not retain a deleted local output's name
                 // reservation and prevent a deliberate new arrival from processing.
                 store.ReleaseClaims(job.Id);
-                if (!RemoveOwnedDestinationPartials(job))
+                var cleanup = RemoveOwnedDestinationPartials(job);
+                if (cleanup == CleanupDisposition.Deferred)
+                {
+                    if (job.Stage != JobStage.CleanupDeferred)
+                    {
+                        Update(job, () => job.Stage = JobStage.CleanupDeferred);
+                        activity?.Write("Cleanup", $"\"{job.OriginalName}\" destination cleanup deferred: " +
+                            string.Join("; ", job.Destinations.Where(d => d.TempPath is not null).Select(d => d.Id + ": " + d.CleanupDeferredReason)));
+                    }
+                    continue;
+                }
+                if (cleanup == CleanupDisposition.Pending)
                 {
                     if (job.Stage != JobStage.CleanupPending) Update(job, () => { job.Stage = JobStage.CleanupPending; job.Error = "Destination partial cleanup pending."; });
                     continue;
@@ -88,37 +102,63 @@ public sealed partial class JobEngine
             job.ProxyPath = null; job.LocalCleanupCompleted = true;
         });
     }
-    private bool RemoveOwnedDestinationPartials(JobRecord job)
+    private CleanupDisposition RemoveOwnedDestinationPartials(JobRecord job)
     {
-        var paths = job.Destinations.Where(d => d.TempPath is not null).Select(d => d.TempPath!).ToArray();
-        if (paths.Length == 0) return true;
-        if (destinationCleanupTask is not null)
+        var receipts = job.Destinations.Where(d => d.TempPath is not null).ToArray();
+        if (receipts.Length == 0) return CleanupDisposition.Complete;
+        var reasons = receipts.Select(d => (Record: d, Reason: DestinationCleanupPolicy.DeferredReason(d, options.Destinations))).ToArray();
+        if (reasons.Any(r => r.Record.CleanupDeferredReason != r.Reason))
+            Update(job, () => { foreach (var item in reasons) item.Record.CleanupDeferredReason = item.Reason; });
+        if (destinationCleanupTask is not null && destinationCleanupJob == job.Id)
         {
-            if (destinationCleanupJob != job.Id || !destinationCleanupTask.IsCompleted) return false;
-            var error = destinationCleanupTask.GetAwaiter().GetResult();
+            if (!destinationCleanupTask.IsCompleted) return CleanupDisposition.Pending;
+            var results = destinationCleanupTask.GetAwaiter().GetResult();
             destinationCleanupTask = null; destinationCleanupJob = null;
-            if (error is not null) throw new IOException(error.Message, error);
-            Update(job, () => { foreach (var record in job.Destinations) record.TempPath = null; });
-            return true;
+            Update(job, () =>
+            {
+                foreach (var result in results)
+                {
+                    var record = job.Destinations.FirstOrDefault(d => d.Id == result.Id && d.TempPath == result.Path);
+                    if (record is null) continue;
+                    record.CleanupError = result.Error;
+                    if (result.Error is null) { record.TempPath = null; record.CleanupDeferredReason = null; }
+                }
+            });
+            var errors = results.Where(r => r.Error is not null).Select(r => r.Error).ToArray();
+            if (errors.Length > 0) throw new IOException(string.Join("; ", errors));
+            return job.Destinations.All(d => d.TempPath is null) ? CleanupDisposition.Complete : CleanupDisposition.Deferred;
         }
+        var eligible = reasons.Where(r => r.Reason is null).Select(r => (r.Record.Id, Path: r.Record.TempPath!, Destination: options.Destinations.First(d => d.Id.Equals(r.Record.Id, StringComparison.OrdinalIgnoreCase)))).ToArray();
+        if (eligible.Length == 0) return CleanupDisposition.Deferred;
+        if (destinationCleanupTask is not null) return CleanupDisposition.Pending;
         var id = job.Id; var name = job.ClipName;
+        var cleanupCancellation = healthLifetime.Token;
         destinationCleanupJob = id;
         // One outstanding metadata/deletion operation, including when Windows SMB
         // is blocked. Reconciliation and new jobs never wait on that network call.
-        destinationCleanupTask = Task.Run<Exception?>(() =>
+        destinationCleanupTask = Task.Run(async () =>
         {
+            var results = new List<CleanupResult>();
             try
             {
-                foreach (var path in paths)
+                foreach (var item in eligible)
                 {
-                    cleanupDestinationPartial(path, name, id);
+                    try
+                    {
+                        DestinationPartialCleanup.Validate(item.Path, name, id);
+                        await destinationAccess.EnsureAsync(item.Destination, cleanupCancellation)
+                            .WaitAsync(TimeSpan.FromSeconds(options.Timing.HealthCheckTimeoutSeconds), cleanupCancellation);
+                        cleanupDestinationPartial(item.Path, name, id);
+                        results.Add(new(item.Id, item.Path, null));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or TimeoutException or OperationCanceledException)
+                    { results.Add(new(item.Id, item.Path, ex.Message)); }
                 }
-                return null;
+                return results.ToArray();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return ex; }
             finally { wakeEngine?.Invoke(); }
         });
-        return false;
+        return CleanupDisposition.Pending;
     }
     private void RemoveOwnedPartials(JobRecord job)
     {

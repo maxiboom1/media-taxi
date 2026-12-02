@@ -27,10 +27,6 @@ public sealed partial class JobEngine
         try
         {
             if (job.Location != SourceLocation.Watch || !SourceMatches(job)) return;
-            // Deny writes while allowing this owned move, including cross-volume
-            // verification. An editor's still-open writer prevents this guard.
-            await using var guard = new FileStream(job.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (!SourceMatches(job)) return;
             var directory = options.Folders.Duplicates;
             var parent = Path.GetDirectoryName(directory) ?? throw new IOException("Duplicates folder requires an existing parent.");
             WorkCache.RejectLink(parent);
@@ -41,23 +37,26 @@ public sealed partial class JobEngine
                 ct.ThrowIfCancellationRequested();
                 var resume = job.MoveLocation == SourceLocation.Duplicates && job.MoveTarget is not null;
                 var target = resume ? job.MoveTarget! : DuplicateTarget(job, directory);
-                if (!resume) Update(job, () => { job.MoveTarget = target; job.MoveLocation = SourceLocation.Duplicates; });
-                try { await FileOperations.MoveVerifiedAsync(job.SourcePath, target, job.Id, ct, resume); }
+                try
+                {
+                    await MoveSourceAsync(job, target, SourceLocation.Duplicates, () =>
+                    {
+                        job.Stage = JobStage.Duplicate; job.MoveTarget = null; job.MoveLocation = null;
+                        job.Error = null; job.Diagnostic = null; ClearWait(job);
+                    }, ct);
+                }
                 catch (IOException) when (!resume && FileOperations.EntryPresent(target) && SourceMatches(job))
                 {
                     // A concurrently created filename is never adopted. Persist a
                     // fresh target before trying the next free number.
                     Update(job, () => { job.MoveTarget = null; job.MoveLocation = null; }); continue;
                 }
-                CompleteMove(job, target, SourceLocation.Duplicates, () =>
-                {
-                    job.Stage = JobStage.Duplicate; job.MoveTarget = null; job.MoveLocation = null;
-                    job.Error = null; job.Diagnostic = null; ClearWait(job);
-                });
                 return;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (SourceGenerationChangedException)
+        { Update(job, () => { job.SourceSuperseded = true; job.TerminalFailure = true; job.Stage = JobStage.Failed; job.Error = "Duplicate source changed; replacement retained for discovery."; }); }
         catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
         { WaitForSource(job, SourceWaitCode.SharingViolation, "Duplicate is still open for writing; waiting for the producer"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
