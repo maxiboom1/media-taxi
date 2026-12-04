@@ -89,7 +89,6 @@ h3 { font-size: 13px; margin: 0; font-weight: 500; }
 .daily-statistics { min-width: 700px; }
 .system-main .daily-statistics th, .system-main .daily-statistics td { width: 12.5%; text-align: center; height: 36px; }
 .system-main .daily-statistics th:first-child { text-align: left; }
-.daily-statistics .today { background: #252c2a; }
 .system-main .daily-total th, .system-main .daily-total td { font-weight: 700; color: #eee; border-top: 1px solid #454545; }
 .daily-coverage { margin: 0; height: 30px; padding: 7px 12px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-list { padding: 12px; margin: 0; list-style: none; font-size: 12px; overflow-wrap: anywhere; }
