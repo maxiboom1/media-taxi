@@ -19,7 +19,8 @@ public sealed record SystemSnapshot(string Version, double UptimeSeconds, bool P
     IReadOnlyList<ServerHealth> Servers, IReadOnlyDictionary<string, int> Workers,
     int QueueCount, IReadOnlyList<string> CleanupPending, IReadOnlyList<string> Errors,
     IReadOnlyDictionary<string, int>? Stages = null, CacheSnapshot? Cache = null, DateTimeOffset? SourceScanUtc = null, IReadOnlyList<string>? SourceBlockers = null,
-    string? PersistenceError = null, int PendingCheckpoints = 0, LogHealth? Logging = null, IReadOnlyList<string>? CleanupDeferred = null);
+    string? PersistenceError = null, int PendingCheckpoints = 0, LogHealth? Logging = null, IReadOnlyList<string>? CleanupDeferred = null,
+    IReadOnlyDictionary<string, WorkerLoad>? WorkerLoad = null, IReadOnlyList<string>? CleanupDeferredVisible = null);
 public sealed record CacheSnapshot(string Path, long UsageBytes, long ReservedBytes, long QuotaBytes, long FreeBytes, long MinimumFreeBytes);
 
 public sealed record JobDetail(JobView Job, string SourcePath, string? MoveTarget, DateTimeOffset? ProxyEligibleUtc, JobDiagnostic? Diagnostic, IReadOnlyDictionary<string, string>? DestinationDiagnostics = null, Media.PreparationPlan? Preparation = null);
@@ -33,5 +34,6 @@ public interface IApplicationView
     JobDetail? GetJob(string id);
     SystemSnapshot GetSystem();
     StatisticsSnapshot GetStatistics();
+    DailyStatisticsSnapshot GetDailyStatistics();
     Task WaitForChangeAsync(long since, CancellationToken cancellationToken);
 }

@@ -44,6 +44,11 @@ public static class DashboardEndpoints
             NoCache(context);
             return Results.Json(view.GetStatistics(), JsonOptions);
         });
+        app.MapGet("/api/statistics/daily", (HttpContext context) =>
+        {
+            NoCache(context);
+            return Results.Json(view.GetDailyStatistics(), JsonOptions);
+        });
         app.MapGet("/api/ui", (HttpContext context) =>
         {
             NoCache(context);

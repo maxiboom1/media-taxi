@@ -89,9 +89,10 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
             if (job.MediaSourceGeneration is null && job.Wrapped && !job.TerminalFailure &&
                 (!job.DeliveryCompleted || job.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed)))
             {
+                var operation = OperationStatistics.Capture(job);
                 job.TerminalFailure = true; job.UnverifiedSource = true; job.Stage = JobStage.Failed; job.HiresPhase = HiresState.Failed;
                 job.Error = "Interrupted media has no verified source identity. Preserve the source and reimport it explicitly.";
-                store.Save(job);
+                store.WriteBatch([JobCheckpoint.Save(job, operationEvents: operation.Changes(job, DateTimeOffset.UtcNow))]);
             }
         }
         foreach (var job in jobs.Values.Where(j => j.Managed && j.Location == SourceLocation.Watch && !j.TerminalFailure && !j.Wrapped &&
@@ -115,7 +116,8 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         Mutate(batch =>
         {
             var before = activity is null ? null : Diagnostics.JobActivity.Capture(job);
-            action(); batch.Add(JobCheckpoint.Save(job, eventKind));
+            var operation = OperationStatistics.Capture(job);
+            action(); batch.Add(JobCheckpoint.Save(job, eventKind, operation.Changes(job, DateTimeOffset.UtcNow)));
             if (before is not null) events = before.Changes(job, destinationNames).ToArray();
         });
         foreach (var item in events) activity?.Publish(item);
@@ -234,7 +236,7 @@ public sealed partial class JobEngine : BackgroundService, IApplicationView
         storageRecoveryPending = recovering;
         ReportHealthChanges();
         if (DateTimeOffset.UtcNow >= nextHousekeeping)
-        { store.PruneStatistics(); Volatile.Write(ref statistics, store.Statistics()); nextHousekeeping = DateTimeOffset.UtcNow.AddSeconds(60); }
+        { store.PruneStatistics(timeZone: options.Web.TimeZone); Volatile.Write(ref statistics, store.Statistics()); nextHousekeeping = DateTimeOffset.UtcNow.AddSeconds(60); }
         if (!scan.Complete) return;
         await RetireAbsentAsync(scan.Files.Concat(duplicateScan?.Complete == true ? duplicateScan.Files : []).ToArray(), ct);
         JobRecord[] current; lock (gate) current = jobs.Values.ToArray();

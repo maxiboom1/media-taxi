@@ -55,6 +55,7 @@ public sealed class DeferredCleanupTests
             Assert.Equal(path, retained.Destinations[0].TempPath); Assert.True(retained.LocalCleanupCompleted);
             Assert.Equal(CopyState.Failed, retained.Destinations[0].CopyStatus);
             Assert.Empty(engine.GetSystem().CleanupPending); Assert.Single(engine.GetSystem().CleanupDeferred!);
+            Assert.Empty(engine.GetSystem().CleanupDeferredVisible!);
             Assert.Empty(engine.GetJobs("all").Jobs); Assert.Null(fixture.Store.Owner(job.ProxyPath));
         }
         Assert.Equal(0, cleanupCalls); Assert.Empty(access.Calls); Assert.Equal(0, fixture.Media.PrepareCalls);

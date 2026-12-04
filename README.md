@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.0.9 · Windows x64 broadcast ingest · 2026-12-02**
+**1.1.0 · Windows x64 broadcast ingest · 2026-12-04**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -107,7 +107,7 @@ The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), an
 Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Service identity, startup type and permissions remain intact. Rollback before replacement startup restores the previous description with the program files.
 
 ```text
-I/O Systems Media Taxi Ingest Service. Ver 1.0.9
+I/O Systems Media Taxi Ingest Service. Ver 1.1.0
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -143,7 +143,7 @@ Subsequent updates require no reinstall and use the registered ProgramData INI a
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Program Files\Media Taxi Ingest\service\Update-Service.ps1' -Package 'C:\ProgramData\Media Taxi Ingest\Updates\media-taxi-current.zip'
 ```
 
-For a later **1.0.8 → 1.0.9 maintenance-window upgrade**, first qualify the source-storage provider's generation/handle behavior in an authorized location. Use the updater from the **new candidate's** `service` folder so its state/rollback guard governs the update. From that extracted candidate directory, pass the installed target explicitly:
+For a later **1.0.9 → 1.1.0 maintenance-window upgrade**, use the updater from the **new candidate's** `service` folder so its state/rollback guard governs the update. From that extracted candidate directory, pass the installed target explicitly:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -InstallDirectory "$env:ProgramFiles\Media Taxi Ingest" -ConfigPath "$env:ProgramData\Media Taxi Ingest\media-taxi.ini" -Package 'C:\Downloads\media-taxi-current.zip'
@@ -280,7 +280,17 @@ Removed is expected after operators clear Tria. Manual copying can make the stat
 
 The independent OGP client ports the existing tested AMP Controller handshake, netstring framing, compressed JSON, complete `explorer.raw_clip_list` parsing, reconnect and stale-data rules. Requests are read-only inventory operations. Configure the logical inventory folder to match the destination. Existing Finished files discovered at startup are compared by name only: no rewrap, resend, overwrite or historical import statistics.
 
-`/admin` shows version/uptime, Workers with Current stages first, then Tria connections, Folder access, Cleanup pending and Current errors. Internal Work/State folder rows and the former readiness badge, Diagnostics, Temporary cache, Media tools and Source blockers panels are hidden. The footer retains notifications and 24-hour counters. Backend readiness, tool checks, cache accounting and diagnostics remain available through `/api/system`, health endpoints and logs. An offline destination or OGP connection does not stop attempts to other destinations. Missing required source/local-output folders or media tools pause new processing.
+`/admin` shows version/uptime, Workers, 7-day Statistics, Tria connections, Folder access, Cleanup pending and Current errors. Internal Work/State folder rows and the former readiness badge, Diagnostics, Temporary cache, Media tools and Source blockers panels are hidden. The footer retains notifications and 24-hour counters. Backend readiness, tool checks, cache accounting and diagnostics remain available through `/api/system`, health endpoints and logs. An offline destination or OGP connection does not stop attempts to other destinations. Missing required source/local-output folders or media tools pause new processing.
+
+Workers shows four fixed-height segmented meters: **Native, Transcode, Proxy, Copy**. Each cell represents one configured worker; occupied cells fill from the left, all using the meter's load color: **up to 50% green, above 50% through 80% yellow, above 80% red**. Idle cells stay dark. For four workers, two occupied cells are green, three yellow and four red. Red represents slot saturation. Tooltips/focus expose active/configured counts; a single configured active worker is 100% occupied. Copy uses the global worker limit; per-destination limits continue to apply independently. Meters support 1–64 cells and preserve keyboard focus during live updates.
+
+**Waiting: N** beneath each meter counts queued operations separately from occupied slots. Native includes admitted probe/native waiters; Transcode includes incoming normalization waiters; Proxy includes eligible queued work deferred by Hi-Res priority; Copy includes each destination transfer awaiting either destination/global capacity, counted once across both limits. Stabilization, storage/cache waits, completed/failed/Skipped work, duplicates and dormant cleanup do not become worker-capacity waiters. Existing Activity/health explanations cover those waits. The aggregate queued caption and Current stages rendering are removed; their API fields remain available.
+
+The statistics table has an operation-label column and seven equal date columns, **today first**, in the configured application time zone. Native/Transcoded count successful wrapping, Proxies successful proxy completion, and Copies successful transfers **per destination**. Existing-name outcomes, manual copies and inventory refreshes do not create copy counts. Errors count terminal ingest failures, terminal proxy failures and each failed destination attempt once. Aggregate all-destinations-failed reporting does not count those errors twice. Repeated health checks/logs, temporary waits, Duplicate/Existing warnings and expected Removed availability do not add errors. The bold **Total** row sums all five operation rows; one native wrap + one proxy + two server copies totals four operations.
+
+Daily tracking starts when this version first opens the state directory. Previously pruned seven-day/per-destination history is not reconstructed. Dates before tracking began show **—**; fully tracked empty days show **0**, and the initial partial day is identified by the **Statistics since ...** note. That start survives restart/update. Source retirement and nightly folder cleanup do not erase these anonymous statistics. Calendar/DST boundaries use the application's time zone; the existing footer remains a separate rolling 24-hour view.
+
+System refreshes use coalesced SSE-triggered snapshots, at most once per second with one snapshot in flight, a ten-second request deadline, and a ten-second fallback for idle midnight rollover. Daily fetch failures retain the last table and appear in the existing footer while other health data can still update. Leaving the page cancels outstanding refresh work. Only System requests daily statistics. Disabled/removed cleanup notices are hidden from routine display while exact internal receipts and API diagnostics remain; actionable enabled-destination cleanup errors remain visible.
 
 ## Read-only HTTP interfaces
 
@@ -293,6 +303,7 @@ The independent OGP client ports the existing tested AMP Controller handshake, n
 | `/api/events` | SSE revision notifications and heartbeat; reconnect reloads a snapshot |
 | `/api/system` | Folders, workers, media tools, servers, errors and readiness |
 | `/api/statistics` | Rolling 24-hour counters |
+| `/api/statistics/daily` | Seven calendar days, tracking start/coverage and per-operation totals in the application time zone |
 | `/api/ui` | Running public animation settings only; no paths, credentials or editing commands |
 | `/health/live` | Process is serving HTTP |
 | `/health/ready` | 200 when processing prerequisites are healthy, otherwise 503 |
@@ -357,11 +368,11 @@ Media generation combines Windows volume/file identity with size and creation/wr
 
 A replacement present before the move lease stops the old generation and its cache publication, while normal discovery handles the new arrival. Mutation during the short commit interval receives a sharing violation. Destination publication requires the verified archive/media association; proxies validate their actual inherited input handle before using saved inspection metadata. These checks do not hold a delete-blocking archive lease throughout delivery or proxy encoding.
 
-SQLite is retained on upgrade; it is never rebuilt from folders. An interrupted cache without a proven media/source identity is stopped explicitly for operator reimport, preserving its source and completed destination outcomes. Do not automatically repair old mixed-generation results or replay deliveries. Windows storage must support reliable file identity, sharing and handle-based movement; unsupported capabilities fail safely. Local NTFS is covered by this release's sandbox regressions. EditShare's provider and before-login service access still require a separately authorized storage acceptance check before deploying this version there.
+SQLite is retained on upgrade; it is never rebuilt from folders. An interrupted cache without a proven media/source identity is stopped explicitly for operator reimport, preserving its source and completed destination outcomes. Do not automatically repair old mixed-generation results or replay deliveries. Windows storage must support reliable file identity, sharing and handle-based movement; unsupported capabilities fail safely. Local NTFS is covered by sandbox regressions. During the authorized 2026-12-04 production maintenance, an isolated scratch probe on the configured EditShare provider passed file identity, read protection, protected rename, payload and delete-sharing/seek checks using the published 1.0.9 library. Other providers and before-login service access still require their own acceptance.
 
 Slow destination-health probes do not block new source discovery, and unavailable shares do not spawn endless overlapping probes. Housekeeping revisits pending artifact deletion and unresolved source movement; it does not repeat encoding/delivery for terminal failures.
 
-Remote partial cleanup checks the currently enabled destination ID before authentication, metadata or deletion. Disabled/removed destinations and changed server/share endpoints retain dormant receipts with their exact historical path. They make no network calls, hold no worker slots/local output-name claims, and do not appear as active Cleanup pending errors. `/api/system.cleanupDeferred` and the System page expose the informational reasons; transitions are logged once. Saving settings applies this policy after Restart.
+Remote partial cleanup checks the currently enabled destination ID before authentication, metadata or deletion. Disabled/removed destinations and changed server/share endpoints retain dormant receipts with their exact historical path. They make no network calls, hold no worker slots/local output-name claims, and do not appear as active Cleanup pending errors. `/api/system.cleanupDeferred` retains all informational reasons; `cleanupDeferredVisible` restricts routine display to currently enabled destinations. Transitions are logged once. Saving settings applies this policy after Restart.
 
 Enabled cleanup authenticates with current destination credentials before checking the exact owned partial. A same-share folder change permits cleanup of that old exact path; a server/share change defers it. Success acknowledges only that receipt/path, preserving other failed or disabled receipts across restart. Re-enabling a matching endpoint resumes bounded partial housekeeping, never delivery. Completed destination clips and foreign files remain protected. Enabled access failures stay visible as genuine Cleanup pending errors.
 
@@ -373,7 +384,7 @@ Rolling 24-hour events contain no filenames and survive detail cleanup:
 - **Delivery failures:** all initial destination attempts failed.
 - **Proxy completions:** first successful proxy per job.
 
-Events expire after 24 hours independently of folder cleanup. Startup observations and manual copies do not invent import events. Per-destination dashboard outcomes still show partial failures.
+Events are retained for today and the preceding six calendar days independently of folder cleanup; the established endpoint/footer still query only the last 24 hours. Daily operation events have separate stable generation/stage/destination identities and are saved atomically with their job checkpoint. This prevents duplicate counts after restart or repeated observation without changing the unique Imported counter. Startup observations and manual copies do not invent events. Per-destination dashboard outcomes still show partial failures. `/api/system.workerLoad` adds active/configured/waiting per worker, preserving existing worker/stage/queue fields.
 
 ## Temporary cache and proxy recovery
 
@@ -452,6 +463,14 @@ AMP Controller remains a separate read-only reference project. Media Taxi has no
 
 ## Changelog
 
+### 1.1.0 — 2026-12-04
+
+- Replace worker counts/Current stages with segmented Native, Transcode, Proxy and Copy load meters using configured capacity, green/yellow/red occupancy thresholds and separate Waiting counts. Track copy waiting across destination/global limits once; include Hi-Res-deferred proxies without changing scheduler limits or priority.
+- Add live seven-day calendar statistics for Native, Transcoded, Proxies, Copies, Errors and a bold arithmetic Total. Persist anonymous, idempotent per-operation events with outcome checkpoints; count each destination transfer independently while keeping rolling 24-hour Imported semantics. Preserve counts after source retirement, respect midnight/DST, and explicitly mark unavailable/partial initial history.
+- Coalesce live System refreshes with one snapshot in flight, one-second throttling and periodic fallback. Retain stale values on request failure, preserve meter keyboard focus, and keep disabled-destination cleanup receipts internal/API-visible without routine dashboard notices.
+- Validate daily persistence/rollback/retention, two-destination success/partial/all-failure, Existing/Duplicate/mismatch/proxy failure, semaphore cancellation/backlogs, deferred proxies, HTTP and frontend refresh/layout behavior in the isolated sandbox. Production 1.0.9 is not deployed/restarted by this release.
+- Validation passed 269 core checks (four opt-in media suites skipped), 19 Windows checks, 21 mocked deployment checks and dashboard/refresh/branding suites. Browser verification covered desktop/narrow layouts, 64-cell meters, keyboard navigation, totals and clean console output on isolated loopback fixtures. No EditShare/Tria operations or large media batch were needed.
+
 ### 1.0.9 — 2026-12-02
 
 - Protect source generation through probing, wrapping, durable archive intent, handle-based movement and commit; verify archive/cache association before publication and the inherited source handle before proxy encoding. Apply the movement contract to Failed and Duplicates, preserve replacements, and stop ambiguous interrupted caches for explicit operator reimport without resetting SQLite or replaying completed attempts.
@@ -508,7 +527,7 @@ AMP Controller remains a separate read-only reference project. Media Taxi has no
 - Preserve saved passwords when the field is blank; replace them by entering a new value and saving. Confirm that destination removal deletes its own credential only on successful Save, with rollback on save conflicts and no changes to other destinations.
 - Use the operator-requested version label 1.0.2 for this release, retaining the protected-storage and service features delivered in 1.1.0.
 - Validation: 178 core/configuration tests, nine Windows host/UI/credential-store tests and 11 deployment checks passed. Twelve optional codec/production-fixture cases were skipped in this UI-focused iteration; media conversion code was unchanged.
-### 1.1.0 — 2026-11-30
+### Destination credentials — 2026-11-30 (originally labelled 1.1.0)
 
 - Add destination-level custom SMB username and masked password controls, protected same-user Windows Credential Manager storage, explicit replacement/clear, and Save/Restart semantics. Keep passwords out of all configuration/API/log/package output.
 - Authenticate service-side folder checks and first delivery through bounded deviceless SMB connections. Preserve one delivery attempt, independent OGP, and existing Windows connections. Keep credential rejection sticky until Restart to prevent account-lockout retry loops.

@@ -320,8 +320,8 @@ internal sealed class RecoveryFixture : IDisposable
         Options.Destinations.Add(new() { Id = "tria", Name = "TLV1", Path = Root("tria"), Host = "127.0.0.1" });
         Store = new(Options.Folders.State); inventory = new(Options, NullLogger<InventoryService>.Instance);
     }
-    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null, Action<string,string,string>? partialCleanup = null, MediaTaxi.Security.IDestinationAccess? access = null) =>
-        new(Options, Store, Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock, partialCleanupOverride: partialCleanup, destinationAccessOverride: access);
+    public JobEngine CreateEngine(Func<FolderScan>? scan = null, Func<string, string, bool, FolderHealth>? folderProbe = null, Action<IReadOnlyList<JobCheckpoint>>? checkpoint = null, TimeProvider? clock = null, Action<string,string,string>? partialCleanup = null, MediaTaxi.Security.IDestinationAccess? access = null, IMediaService? mediaOverride = null) =>
+        new(Options, Store, mediaOverride ?? Media, inventory, NullLogger<JobEngine>.Instance, scan, folderProbe, checkpoint, healthClock: clock, partialCleanupOverride: partialCleanup, destinationAccessOverride: access);
     public void RefreshInventory() { inventory.Dispose(); inventory = new(Options, NullLogger<InventoryService>.Instance); }
     public JobRecord Seed(string name, SourceLocation location, JobStage stage)
     {

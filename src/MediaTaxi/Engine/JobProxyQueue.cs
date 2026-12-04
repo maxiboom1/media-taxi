@@ -24,16 +24,13 @@ public sealed partial class JobEngine
             Mutate(batch =>
             {
                 var defer = options.Proxy.DeferWhileHiresBusy && HiresBusy();
-                foreach (var job in jobs.Values.Where(j => j.Managed && !j.IsDuplicate && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
-                             !j.TerminalFailure && j.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed)))
+                foreach (var job in jobs.Values.Where(ProxyWaiting))
                 {
-                    if (proxyRunning.ContainsKey(job.Id)) continue;
                     job.ProxyStatus = ProxyState.Queued;
                     job.ProxyDeferralReason = defer ? "High-resolution processing/delivery has priority" : "Waiting for proxy worker";
                 }
                 if (defer) return;
-                foreach (var job in jobs.Values.Where(j => j.Managed && !j.IsDuplicate && !j.Retiring && j.AbsentScans == 0 && j.Archived && j.DeliveryCompleted &&
-                             !j.TerminalFailure && j.ProxyStatus is not (ProxyState.Ready or ProxyState.Failed) && !proxyRunning.ContainsKey(j.Id))
+                foreach (var job in jobs.Values.Where(ProxyWaiting)
                              .OrderBy(j => j.ProxyEligibleUtc ?? j.FirstSeenUtc))
                 {
                     if (activeWorkers["proxy"] >= options.Workers.Proxy) break;

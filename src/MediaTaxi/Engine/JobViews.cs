@@ -35,6 +35,7 @@ public sealed partial class JobEngine
             ? new(ToView(j), j.SourcePath, j.MoveTarget, j.ProxyEligibleUtc, j.Diagnostic, j.Destinations.Where(d => d.Error is not null).ToDictionary(d => d.Id, d => d.ErrorDetail ?? d.Error!), j.Inspection?.Probe?.Preparation) : null;
     }
     public StatisticsSnapshot GetStatistics() => Volatile.Read(ref statistics);
+    public DailyStatisticsSnapshot GetDailyStatistics() => store.DailyStatistics(options.Web.TimeZone);
     public SystemSnapshot GetSystem()
     {
         lock (gate)
@@ -55,7 +56,10 @@ public sealed partial class JobEngine
                     .Select(j => $"{j.OriginalName}: {j.WaitReason} (since {j.WaitSinceUtc:O})" + (IsStalled(j) ? j.IsDuplicate ? "; stalled duplicate move" : "; stalled; defers new proxies under strict priority" : "")).ToArray(),
                 checkpoints.Error, checkpoints.Pending, fileLog?.Health,
                 jobs.Values.SelectMany(j => j.Destinations).Where(d => d.TempPath is not null && d.CleanupDeferredReason is not null)
-                    .GroupBy(d => (d.Id, d.CleanupDeferredReason)).Select(g => $"{g.Key.Id}: {g.Count()} cleanup receipt(s) deferred — {g.Key.CleanupDeferredReason}").ToArray());
+                    .GroupBy(d => (d.Id, d.CleanupDeferredReason)).Select(g => $"{g.Key.Id}: {g.Count()} cleanup receipt(s) deferred — {g.Key.CleanupDeferredReason}").ToArray(),
+                WorkerLoads(), jobs.Values.SelectMany(j => j.Destinations).Where(d => d.TempPath is not null && d.CleanupDeferredReason is not null &&
+                    options.Destinations.Any(configured => configured.Id.Equals(d.Id, StringComparison.OrdinalIgnoreCase)))
+                    .Select(d => d.Id + ": cleanup deferred — " + d.CleanupDeferredReason).Distinct().ToArray());
         }
     }
 }

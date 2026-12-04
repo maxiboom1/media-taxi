@@ -32,10 +32,11 @@ public sealed class LocalDiagnosticsTests
     public void StatisticsReadDoesNotPerformRetentionWrites()
     {
         using var temp = new TemporaryFolder(); using var store = new JobStore(temp.Path);
-        store.SaveWithEvent(new JobRecord { Mode = "Native" }, "processed", DateTimeOffset.UtcNow.AddHours(-25));
+        store.SaveWithEvent(new JobRecord { Mode = "Native" }, "processed", DateTimeOffset.UtcNow.AddDays(-8));
         using var connection = new SqliteConnection($"Data Source={Path.Combine(temp.Path, "media-taxi.db")};Pooling=False"); connection.Open();
         using var command = connection.CreateCommand(); command.CommandText = "CREATE TRIGGER reject_delete BEFORE DELETE ON statistics BEGIN SELECT RAISE(ABORT, 'GET must not delete'); END;";
         command.ExecuteNonQuery(); Assert.Equal(0, store.Statistics().Processed);
+        Assert.Equal(0, store.DailyStatistics("UTC").Days[0].Total);
         Assert.Throws<SqliteException>(() => store.PruneStatistics());
     }
 

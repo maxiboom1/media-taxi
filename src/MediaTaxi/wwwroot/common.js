@@ -1,7 +1,7 @@
 export const byId = (id) => document.getElementById(id);
 
-export async function getJson(url) {
-  const response = await fetch(url, { cache: "no-store" });
+export async function getJson(url, { signal } = {}) {
+  const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();
 }

@@ -11,11 +11,12 @@ public sealed partial class JobEngine
     {
         var record = job.Destinations.First(d => d.Id == destination.Id);
         if (record.CopyStatus is CopyState.Succeeded or CopyState.Existing or CopyState.Failed) return;
+        using var waiting = RegisterWorkerWait("copy");
         await destinationSlots[destination.Id].WaitAsync(ct);
         try
         {
             // A job waiting for this server must not occupy a global copy slot.
-            await using var slot = await AcquireAsync(copySlots, "copy", ct);
+            await using var slot = await AcquireAsync(copySlots, "copy", ct, waiting);
             ct.ThrowIfCancellationRequested();
             if (job.Retiring || !SourceMatches(job)) throw new OperationCanceledException("Source is no longer current.", ct);
             VerifyPublicationSource(job);
@@ -102,11 +103,4 @@ public sealed partial class JobEngine
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
     private void Progress(JobRecord job, double progress) => Update(job, () => job.Progress = Math.Clamp(progress, 0, 99), persist: false);
-    private async Task<IAsyncDisposable> AcquireAsync(SemaphoreSlim semaphore, string name, CancellationToken ct)
-    {
-        await semaphore.WaitAsync(ct); lock (gate) { activeWorkers[name]++; Changed(); }
-        return new Slot(() => { lock (gate) { activeWorkers[name]--; semaphore.Release(); Changed(); } });
-    }
-    private sealed class Slot(Action release) : IAsyncDisposable
-    { public ValueTask DisposeAsync() { release(); return ValueTask.CompletedTask; } }
 }

@@ -124,6 +124,7 @@ public sealed class GenerationCommitTests
         using var engine = fixture.CreateEngine();
         for (var i = 0; i < 4; i++) { await engine.ReconcileAsync(default); await Task.Delay(30); }
         var retained = Assert.Single(fixture.Store.Load()); Assert.True(retained.UnverifiedSource); Assert.True(retained.TerminalFailure);
+        Assert.Equal(1, engine.GetDailyStatistics().Days[0].Errors);
         Assert.True(File.Exists(job.SourcePath)); Assert.Empty(Directory.GetFiles(fixture.Options.Destinations[0].Path)); Assert.Equal(0, fixture.Media.PrepareCalls);
         Assert.Equal("Skipped", Assert.Single(engine.GetJobs("all").Jobs).ProxyStatus);
     }

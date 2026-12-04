@@ -25,9 +25,9 @@ class Node {
 const body = new Node("body"), document = new Node("document"), window = new Node("window");
 const html = fs.readFileSync(root + "index.html", "utf8");
 for (const page of [html, fs.readFileSync(root + "system.html", "utf8")]) {
-  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.0\.9"/);
-  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.0\.9" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
-  assert.match(page, /src="\/brand\.js\?v=1\.0\.9"/);
+  assert.match(page, /rel="icon" href="\/favicon\.ico\?v=1\.1\.0"/);
+  assert.match(page, /<div class="brand" role="img" aria-label="Media Taxi"><img class="brand-mark" src="\/brand\/media-taxi-logo\.png\?v=1\.1\.0" width="2155" height="399" alt="" aria-hidden="true"><\/div>/);
+  assert.match(page, /src="\/brand\.js\?v=1\.1\.0"/);
   assert.doesNotMatch(page, /<h1>Media Taxi Ingest<\/h1>/);
 }
 const brandCss = fs.readFileSync(root + "styles.css", "utf8");
@@ -44,14 +44,15 @@ const destinations = Array.from({ length: 4 }, (_, index) => ({ id: `server-${in
 let snapshot = { revision: 1, timeZone: "Asia/Jerusalem", jobs: Array.from({ length: 500 }, (_, index) => ({ id: String(index), clipName: `CLIP_${index}`, originalName: `CLIP_${index}.mxf`, arrivalUtc: "2026-11-28T10:00:00Z", stage: "Done", mode: "Native", hiresPhase: "Complete", processingComplete: true, mediaSummary: "MXF/ Intra 1920x1080 50fps / 2ch / Dur: 1:31", proxyStatus: "Ready", destinations })) };
 const system = { servers: destinations.map(item => ({ ...item, ready: true })), processingReady: true, errors: [] };
 let requests = 0;
-const context = vm.createContext({ console, document, window, localStorage, innerWidth: 1920, innerHeight: 1080, Intl, Date,
+const context = vm.createContext({ console, document, window, localStorage, innerWidth: 1920, innerHeight: 1080, Intl, Date, AbortController,
   CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
-  setInterval() {}, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id),
+  setInterval() {}, clearInterval() {}, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id),
   EventSource: class { addEventListener() {} close() {} },
   fetch: async url => ({ ok: true, json: async () => {
     if (url.startsWith("/api/jobs/")) return { destinationDiagnostics: { "server-0": "FULL ERROR\n" + "x".repeat(3000) } };
     if (url === "/api/jobs?view=all") { requests++; return snapshot; }
     if (url === "/api/system") return system;
+    if (url === "/api/statistics/daily") return { timeZone: "Asia/Jerusalem", trackingStartedUtc: "2026-12-04T08:00:00Z", days: Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${String(10-i).padStart(2, "0")}`, coverage: "Full", native: 1, transcoded: 2, proxies: 3, copies: 4, errors: 5, total: 15 })) };
     return { imported: 500, nativeImported: 499, transcodedImported: 1, proxyCompletions: 490 };
   } })
 });
@@ -104,19 +105,36 @@ assert(systemHtml.indexOf('id="workers"') < systemHtml.indexOf('id="server-body"
 for (const match of systemHtml.matchAll(/id="([^"]+)"/g)) if (!nodes.has(match[1])) { const node = new Node("div"); nodes.set(match[1], node); body.append(node); }
 Object.assign(system, { version: "0.7.0", uptimeSeconds: 3660, servers: [], folders: [], workers: { native: 0, normalize: 0, proxy: 0, copy: 0 }, stages: {}, queueCount: 0, cleanupPending: [] });
 const systemPage = moduleFor("system.js"); await systemPage.link(name => moduleFor(name.slice(1))); await systemPage.evaluate(); await new Promise(setImmediate);
-assert(nodes.get("stages").textContent.includes("No active jobs"));
+assert(!systemHtml.includes('id="stages"')); assert(!systemHtml.includes('id="queue-count"'));
+assert.equal(nodes.get("workers").children.length, 4);
+assert.equal(nodes.get("daily-statistics").children[0].children[0].children.length, 8);
 assert(nodes.get("server-body").textContent.includes("No Tria destinations"));
 const health = { ...system, processingReady: false, servers: [{ name: "Studio", connected: false, ready: false, error: "OGP offline" }],
   folders: ["Work", "State", "Watch", "Finished", "Failed", "Proxy", "Destination:Studio"].map(id => ({ id, path: "example/" + id, readable: false, writable: false, error: "Folder offline" })),
-  workers: { native: 2, normalize: 1, proxy: 0, copy: 3 }, stages: { Transcoding: 1 }, queueCount: 2, errors: ["Folder unavailable"], cleanupPending: ["Locked temporary file"] };
+  workers: { native: 2, normalize: 1, proxy: 0, copy: 3 }, workerLoad: { native: { active: 2, configured: 4, waiting: 5 }, normalize: { active: 1, configured: 4, waiting: 2 }, proxy: { active: 0, configured: 4, waiting: 8 }, copy: { active: 3, configured: 4, waiting: 10 } }, stages: { Transcoding: 1 }, queueCount: 2, errors: ["Folder unavailable"], cleanupPending: ["Locked temporary file"], cleanupDeferred: ["disabled: dormant receipt"], cleanupDeferredVisible: [] };
 systemPage.namespace.renderSystem(health);
 assert.equal(nodes.get("folder-body").children.length, 5);
 assert(!nodes.get("folder-body").textContent.includes("example/Work")); assert(!nodes.get("folder-body").textContent.includes("example/State"));
-assert(nodes.get("workers").textContent.includes("Transcode1")); assert(nodes.get("stages").textContent.includes("Transcoding1"));
+assert(nodes.get("workers").textContent.includes("TranscodeWaiting: 2"));
+const nativeMeter = nodes.get("workers").children[0].children[1];
+assert.equal(nativeMeter.children.length, 4); assert(nativeMeter.className.includes("load-green"));
+assert.equal(nativeMeter.children.filter(c => c.className.includes("occupied")).length, 2);
+assert.equal(nodes.get("cleanup-deferred").textContent, "");
+nativeMeter.focus(); systemPage.namespace.renderSystem(health); assert.equal(document.activeElement, nativeMeter);
+const metrics = modules.get("systemMetrics.js").namespace;
+for (const [active, configured, tone] of [[0,4,"neutral"],[1,4,"green"],[2,4,"green"],[3,4,"yellow"],[4,4,"red"],[1,1,"red"],[8,10,"yellow"],[9,10,"red"],[32,64,"green"],[51,64,"yellow"],[52,64,"red"]]) assert.equal(metrics.loadTone(active, configured), tone);
+metrics.renderWorkerLoads(nodes.get("workers"), { ...health.workerLoad, native: { active: 64, configured: 64, waiting: 0 } });
+assert.equal(nativeMeter.children.length, 64); assert(nativeMeter.className.includes("load-red"));
+assert.equal(nativeMeter.attributes["aria-valuemax"], "64");
+metrics.renderDailyStatistics(nodes.get("daily-statistics"), nodes.get("daily-coverage"), { timeZone: "UTC", trackingStartedUtc: "2026-12-04T08:00:00Z", days: [{ date: "2026-12-04", coverage: "Partial", native: 1, transcoded: 0, proxies: 1, copies: 2, errors: 0, total: 4 }, { date: "2026-12-03", coverage: "Unavailable", native: null, total: null }] });
+assert(nodes.get("daily-statistics").children[0].textContent.includes("04/12/2026"));
+assert.equal(nodes.get("daily-statistics").children[1].children[5].className, "daily-total");
+assert.equal(nodes.get("daily-statistics").children[1].children[5].textContent, "Total4—");
+assert(nodes.get("daily-coverage").textContent.includes("Statistics since"));
 assert(nodes.get("server-body").textContent.includes("OGP offline")); assert(nodes.get("error-list").textContent.includes("Folder unavailable"));
 assert(nodes.get("cleanup-list").textContent.includes("Locked temporary file"));
 systemPage.namespace.renderSystem(system); assert.equal(nodes.get("folder-body").children.length, 0);
-console.log("System dashboard passed: simplified sections, worker-first layout, hidden internal folders, repeated updates, empty queues, OGP/folder failures and cleanup errors.");
+console.log("System dashboard passed: segmented load colors/capacities 1-64, Waiting counts, stable meter focus, seven date columns, bold totals, unavailable-day dashes, hidden disabled notices and repeated health/error updates.");
 
 const filters = modules.get("activityFilters.js").namespace;
 for (const raw of [null, "bad JSON", "{}", '["unexpected"]']) assert.equal(filters.parseSelection(raw).size, 3);

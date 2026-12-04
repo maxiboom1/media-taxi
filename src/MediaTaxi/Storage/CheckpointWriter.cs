@@ -4,10 +4,11 @@ using MediaTaxi.Domain;
 
 namespace MediaTaxi.Storage;
 
-public sealed record JobCheckpoint(string Id, string? Payload, string Mode = "Unknown", string? EventKind = null)
+public sealed record JobCheckpoint(string Id, string? Payload, string Mode = "Unknown", string? EventKind = null,
+    IReadOnlyList<StatisticEvent>? OperationEvents = null)
 {
-    public static JobCheckpoint Save(JobRecord job, string? eventKind = null) =>
-        new(job.Id, JsonSerializer.Serialize(job, JobStore.JsonOptions), job.Mode, eventKind);
+    public static JobCheckpoint Save(JobRecord job, string? eventKind = null, IReadOnlyList<StatisticEvent>? operationEvents = null) =>
+        new(job.Id, JsonSerializer.Serialize(job, JobStore.JsonOptions), job.Mode, eventKind, operationEvents);
     public static JobCheckpoint Delete(string id) => new(id, null);
 }
 

@@ -78,10 +78,22 @@ h3 { font-size: 13px; margin: 0; font-weight: 500; }
 .system-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .tool-details { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 12px; margin: 0; font-size: 12px; }
 .tool-details dt { color: #a5a2a2; }.tool-details dd { margin: 0; overflow-wrap: anywhere; }
-.worker-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px; padding: 12px; }
-.worker-count { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid #3a3a3a; padding: 8px; font-size: 12px; }
-.worker-count strong { font-size: 18px; font-weight: 500; }
+.worker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+.worker-load { min-width: 0; }
+.worker-caption { height: 23px; font-size: 12px; }
+.worker-meter { display: grid; grid-template-columns: repeat(var(--worker-count, 1), minmax(0, 1fr)); height: 32px; border: 1px solid #454545; background: #252525; }
+.worker-segment { min-width: 0; border-right: 1px solid #454545; }
+.worker-segment:last-child { border-right: 0; }
+.load-green .occupied { background: var(--green); }.load-yellow .occupied { background: var(--yellow); }.load-red .occupied { background: var(--red); }
+.worker-waiting { height: 24px; padding-top: 7px; font-size: 11px; color: var(--muted); }
+.daily-statistics { min-width: 700px; }
+.system-main .daily-statistics th, .system-main .daily-statistics td { width: 12.5%; text-align: center; height: 36px; }
+.system-main .daily-statistics th:first-child { text-align: left; }
+.daily-statistics .today { background: #252c2a; }
+.system-main .daily-total th, .system-main .daily-total td { font-weight: 700; color: #eee; border-top: 1px solid #454545; }
+.daily-coverage { margin: 0; height: 30px; padding: 7px 12px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-list { padding: 12px; margin: 0; list-style: none; font-size: 12px; overflow-wrap: anywhere; }
 .message-list li + li { margin-top: 8px; }
-@media (max-width: 900px) { .system-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .system-grid { grid-template-columns: 1fr; }.worker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .worker-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .status-fill { transition: none; } }

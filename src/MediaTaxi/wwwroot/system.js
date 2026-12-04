@@ -1,6 +1,7 @@
 import { byId, element, badge, formatDate, formatBytes, formatUptime, connectEvents } from "/common.js";
 import { startShell, setShellSystem } from "/shell.js";
 import { initializeActivityFilters } from "/activityFilters.js";
+import { renderWorkerLoads, renderDailyStatistics } from "/systemMetrics.js";
 
 
 function cell(text, className) { return element("td", text, className); }
@@ -33,21 +34,12 @@ function renderSystem(system) {
     return row;
   }));
 
-  byId("queue-count").textContent = `${system.queueCount} queued`;
-  byId("workers").replaceChildren(...Object.entries(system.workers).map(([name, count]) => {
-    const labels = { native: "Native", normalize: "Transcode", proxy: "Proxy", copy: "Copy" };
-    const item = element("div", null, "worker-count"); item.append(element("span", labels[name] || name), element("strong", count)); return item;
-  }));
-  const stageLabels = { Waiting: "Waiting for copy", Queued: "Pending", Probing: "Probing", Wrapping: "Native rewrap", Transcoding: "Transcoding", Delivering: "Delivering", Archiving: "Archiving", Proxy: "Generating proxy", MoveFailed: "Move failed", CleanupPending: "Cleanup pending" };
-  const stages = Object.entries(system.stages || {});
-  byId("stages").replaceChildren(...(stages.length ? stages.map(([name, count]) => {
-    const item = element("div", null, "worker-count"); item.append(element("span", stageLabels[name] || name), element("strong", count)); return item;
-  }) : [element("span", "No active jobs.", "muted")]));
+  renderWorkerLoads(byId("workers"), system.workerLoad);
   renderList("cleanup-list", system.cleanupPending, "No cleanup pending.");
-  byId("cleanup-deferred").textContent = (system.cleanupDeferred || []).join(" · ");
+  byId("cleanup-deferred").textContent = (system.cleanupDeferredVisible || []).join(" · ");
   renderList("error-list", system.errors, "No current system errors.");
 }
 
-startShell(system => { renderSystem(system); });
-connectEvents(() => {});
+const refresh = startShell(renderSystem, { onDaily: value => renderDailyStatistics(byId("daily-statistics"), byId("daily-coverage"), value) });
+connectEvents(refresh);
 initializeActivityFilters();

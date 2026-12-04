@@ -16,6 +16,16 @@ namespace MediaTaxi.Tests;
 public sealed class WebEndpointTests
 {
     [Fact]
+    public async Task DailyStatisticsEndpointReturnsSevenDaysAndPreservesReadOnlyContract()
+    {
+        await using var host = await TestWebHost.StartAsync(); using var response = await host.Client.GetAsync("/api/statistics/daily");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode); Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var daily = await response.Content.ReadFromJsonAsync<DailyStatisticsSnapshot>(); Assert.NotNull(daily); Assert.Equal(7, daily.Days.Count);
+        Assert.Equal(15, daily.Days[0].Total); Assert.Equal("UTC", daily.TimeZone);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await host.Client.PostAsync("/api/statistics/daily", new StringContent(""))).StatusCode);
+        var rolling = await host.Client.GetFromJsonAsync<StatisticsSnapshot>("/api/statistics"); Assert.Equal(3, rolling!.Imported);
+    }
+    [Fact]
     public async Task ReadOnlyEndpointsExposeCamelCaseViewsAndCorrectReadiness()
     {
         await using var host = await TestWebHost.StartAsync();
@@ -168,6 +178,8 @@ public sealed class WebEndpointTests
             ? new(new(id, "clip.mxf", "clip", DateTimeOffset.UtcNow, "Finished", "Done", null, "Native", "AVC-Intra", null, "Ready", []), "finished/clip.mxf", null, null, null) : null;
         public SystemSnapshot GetSystem() => new("0.2.0", 60, Ready, null, [], new(true, "ffmpeg test", "ffprobe test", ["libx264"], null), [], new Dictionary<string, int>(), 0, [], [], new Dictionary<string, int> { ["Wrapping"] = 2, ["Proxy"] = 1 });
         public StatisticsSnapshot GetStatistics() => new(5, 4, 1, 3, 2, 1, 0, 1, 5);
+        public DailyStatisticsSnapshot GetDailyStatistics() => new("UTC", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            Enumerable.Range(0, 7).Select(i => new DailyStatisticsDay(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-i), "Full", 1, 2, 3, 4, 5)).ToArray());
         public Task WaitForChangeAsync(long since, CancellationToken cancellationToken) => since != Revision ? Task.CompletedTask : change.Task.WaitAsync(cancellationToken);
     }
 }

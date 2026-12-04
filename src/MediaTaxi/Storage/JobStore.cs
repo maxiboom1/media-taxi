@@ -5,20 +5,21 @@ using System.Text.Json.Serialization;
 
 namespace MediaTaxi.Storage;
 
-public sealed class JobStore : IDisposable
+public sealed partial class JobStore : IDisposable
 {
     private readonly SqliteConnection connection;
     private readonly object gate = new();
     private readonly FileStream instanceLock;
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
-    public JobStore(string stateFolder)
+    public JobStore(string stateFolder, TimeProvider? clock = null)
     {
         Directory.CreateDirectory(stateFolder);
         instanceLock = new FileStream(Path.Combine(stateFolder, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(stateFolder, "media-taxi.db"), Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString());
         connection.Open();
         Execute("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS artifacts(path TEXT PRIMARY KEY COLLATE NOCASE,job_id TEXT NOT NULL,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS statistics(id TEXT PRIMARY KEY,at INTEGER NOT NULL,kind TEXT NOT NULL,mode TEXT NOT NULL); CREATE INDEX IF NOT EXISTS stats_at ON statistics(at);");
+        TrackingStartedUtc = InitializeDailyStatistics((clock ?? TimeProvider.System).GetUtcNow());
     }
     public List<JobRecord> Load()
     {
@@ -74,10 +75,6 @@ public sealed class JobStore : IDisposable
     {
         lock (gate) Execute("DELETE FROM artifacts WHERE job_id=$id", ("$id", jobId));
     }
-    public void PruneStatistics(DateTimeOffset? now = null)
-    {
-        lock (gate) Execute("DELETE FROM statistics WHERE at<$cutoff", ("$cutoff", (now ?? DateTimeOffset.UtcNow).AddHours(-24).ToUnixTimeMilliseconds()));
-    }
     public void WriteBatch(IReadOnlyList<JobCheckpoint> batch)
     {
         lock (gate)
@@ -103,6 +100,7 @@ public sealed class JobStore : IDisposable
                     }
                 }
                 command.ExecuteNonQuery();
+                if (item.Payload is not null) WriteOperationEvents(item, transaction);
             }
             transaction.Commit();
         }

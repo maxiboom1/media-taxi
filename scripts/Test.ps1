@@ -19,6 +19,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Release tests failed.' }
     & node --experimental-vm-modules (Join-Path $PSScriptRoot 'TestDashboard.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard checks failed.' }
+    & node --experimental-vm-modules (Join-Path $PSScriptRoot 'TestRefresh.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'System refresh checks failed.' }
     & node --experimental-vm-modules (Join-Path $PSScriptRoot 'TestBrand.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Brand animation checks failed.' }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'TestServiceDeployment.ps1')
