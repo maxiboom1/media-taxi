@@ -27,7 +27,7 @@ internal sealed class MainForm : Form
         status = new(activity, () => ShellActions.Dashboard(runtime.ActiveOptions), () =>
         {
             var folder = runtime.ActiveOptions?.FileLog.Directory ?? Path.Combine(Path.GetDirectoryName(configPath)!, "runtime/logs"); ShellActions.Open(folder);
-        });
+        }, () => ShellActions.Open(configPath));
         settings = new(configPath, activity);
         var statusTab = new TabPage("Status"); statusTab.Controls.Add(status); tabs.TabPages.Add(statusTab);
         var settingsTab = new TabPage("Settings"); settingsTab.Controls.Add(settings); tabs.TabPages.Add(settingsTab);

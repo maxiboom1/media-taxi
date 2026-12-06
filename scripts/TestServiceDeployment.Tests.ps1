@@ -6,12 +6,12 @@ $updateScript = Join-Path $PSScriptRoot 'service/Update-Service.ps1'
 
 Describe 'Versioned service description' {
     It 'uses only the operator service name and supplied version' {
-        (Get-TaxiServiceDescription '1.1.1') | Should Be "I/O Systems Media Taxi Ingest Service. Ver 1.1.1"
+        (Get-TaxiServiceDescription '1.1.2') | Should Be "I/O Systems Media Taxi Ingest Service. Ver 1.1.2"
         (Get-TaxiServiceDescription '2.3.4') | Should Match 'Ver 2\.3\.4$'
     }
     It 'rejects missing or invalid versions' {
         { Get-TaxiServiceDescription '' } | Should Throw
-        { Get-TaxiServiceDescription "1.1.1`nother" } | Should Throw
+        { Get-TaxiServiceDescription "1.1.2`nother" } | Should Throw
     }
 }
 

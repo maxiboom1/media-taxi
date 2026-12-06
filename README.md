@@ -2,7 +2,7 @@
 
 <img src="assets/branding/media-taxi-logo.png" alt="Media Taxi" width="300">
 
-**1.1.1 · Windows x64 broadcast ingest · 2026-12-04**
+**1.1.2 · Windows x64 broadcast ingest · 2026-12-06**
 
 Media Taxi watches incoming media, creates Ross Tria/Abekas `.clip` files, attempts delivery to one to four servers, moves processed originals to Finished, and creates MP4 newsroom proxies. Its Windows service runs before login; the separate native administration window has Status and Settings tabs. Configuration uses a commented INI, and web dashboards remain read-only. AMP Controller, Python and Ross DLLs are not runtime dependencies.
 
@@ -45,7 +45,7 @@ The native .NET 10 Windows Forms window uses standard Windows controls, PerMonit
 
 The startup brief describes the version/INI, native format, worker limits, normalization policy, destinations/OGP addresses, folders, cache, proxy and dashboard settings. Events cover discovery, probing, wrapping/normalization, archival, copying, independent OGP confirmation, proxies, cleanup, recovery, availability, errors, saves, restarts and shutdown. Red errors expose bounded full details in the selectable detail pane; warnings are amber. The normal GUI feed always includes operational transitions and errors, independent of diagnostic file verbosity. No per-frame progress spam or repeated unchanged reconnect error is added.
 
-Status offers All/Warnings/Errors filters, Auto-scroll, Copy selected, Clear view, Open log folder and Open Dashboard. Scrolling upward suspends following. Clear view only hides existing session entries; it does not delete files or job records. A virtual list and 250 ms batched updates retain at most 10,000 events or approximately 16 MiB of conservatively estimated event memory. The GUI log survives an in-window runtime restart, but starts a new session after exiting the application. Enabled rotating files retain operational events and diagnostics according to the configured log level and file limits.
+Status offers All/Warnings/Errors filters, Auto-scroll, Copy selected, Clear view, Open log folder, Open Dashboard and **Open config file**. The configuration button sits immediately after Open Dashboard and opens the same INI selected for Settings using its Windows file association. Normal launch resolves the installed service's ProgramData INI; explicit `--config` paths are respected. Opening the file does not save settings or restart the service. After external edits, Reload Settings and restart explicitly to apply. Scrolling upward suspends following. Clear view only hides existing session entries; it does not delete files or job records. A virtual list and 250 ms batched updates retain at most 10,000 events or approximately 16 MiB of conservatively estimated event memory. The GUI log survives an in-window runtime restart, but starts a new session after exiting the application. Enabled rotating files retain operational events and diagnostics according to the configured log level and file limits.
 
 **Settings** exposes everyday controls in Folders, Workers, Proxy, Web, UI, Logging and Destinations, using readable capitalized captions and compact right-aligned labels. Folders shows Watch, Finished, Failed and Proxy. Work/State, cache limits, media-tool paths/timeouts, timing, display time zone and log directory remain INI-only and survive GUI saves. Folder fields include browse buttons.
 
@@ -107,7 +107,7 @@ The service is named **MediaTaxi**, uses **Automatic** startup (not delayed), an
 Installation and each successful update set the Windows service description to the following text, substituting the installed package version. Service identity, startup type and permissions remain intact. Rollback before replacement startup restores the previous description with the program files.
 
 ```text
-I/O Systems Media Taxi Ingest Service. Ver 1.1.1
+I/O Systems Media Taxi Ingest Service. Ver 1.1.2
 ```
 
 EditShare mount/authentication management is external. Storage must be accessible **in the service's separate logon session**, even before interactive login. An interactive `P:` mapping is not proof of service access, even under the same username. Use an externally provided service-visible mount or configure its accessible UNC paths. Media Taxi neither maps drives nor supplies share credentials. It starts independently of EditShare, reports unavailable folders and automatically rechecks access; this never schedules a resend.
@@ -143,7 +143,7 @@ Subsequent updates require no reinstall and use the registered ProgramData INI a
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Program Files\Media Taxi Ingest\service\Update-Service.ps1' -Package 'C:\ProgramData\Media Taxi Ingest\Updates\media-taxi-current.zip'
 ```
 
-For a **1.1.0 → 1.1.1 maintenance-window upgrade**, use the updater from the **new candidate's** `service` folder so its state/rollback guard governs the update. From that extracted candidate directory, pass the installed target explicitly:
+For a later **1.1.1 → 1.1.2 maintenance-window upgrade**, use the updater from the **new candidate's** `service` folder so its state/rollback guard governs the update. From that extracted candidate directory, pass the installed target explicitly:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\service\Update-Service.ps1 -InstallDirectory "$env:ProgramFiles\Media Taxi Ingest" -ConfigPath "$env:ProgramData\Media Taxi Ingest\media-taxi.ini" -Package 'C:\Downloads\media-taxi-current.zip'
@@ -462,6 +462,10 @@ Production updates occur only in the maintenance window. Back up stopped state/c
 AMP Controller remains a separate read-only reference project. Media Taxi has no sibling-source runtime dependency. Agent/rule files, prompt archives, vendor research, production media, local configuration, runtime state and artifacts stay excluded from Git. Synchronize version metadata and this README for each delivered version; keep the changelog here.
 
 ## Changelog
+
+### 1.1.2 — 2026-12-06
+
+- Add Open config file immediately beside Open Dashboard in the Windows Status toolbar. Reuse the selected Settings INI path and Windows file association, including service-disconnected/configuration-recovery use. Opening the file does not save or restart anything. Build and publish this version without installing it; production remains 1.1.1.
 
 ### 1.1.1 — 2026-12-04
 

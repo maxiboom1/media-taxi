@@ -16,7 +16,7 @@ internal sealed class StatusPanel : UserControl
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public TimeZoneInfo Zone { get => zone; set { if (zone.Id != value.Id) { zone = value; revision = -1; } } }
     private TimeZoneInfo zone = TimeZoneInfo.Local;
-    public StatusPanel(ActivityFeed feed, Action dashboard, Action logs)
+    public StatusPanel(ActivityFeed feed, Action dashboard, Action logs, Action openConfig)
     {
         this.feed = feed; Dock = DockStyle.Fill;
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(4), WrapContents = false };
@@ -24,7 +24,7 @@ internal sealed class StatusPanel : UserControl
         tools.Controls.Add(filter); tools.Controls.Add(follow);
         void Button(string text, Action action) { var b = new Button { Text = text, AutoSize = true }; b.Click += (_, _) => action(); tools.Controls.Add(b); }
         Button("Copy selected", Copy); Button("Clear view", () => { clearedThrough = feed.Revision; revision = -1; RefreshEvents(); });
-        Button("Open log folder", logs); Button("Open Dashboard", dashboard);
+        Button("Open log folder", logs); Button("Open Dashboard", dashboard); Button("Open config file", openConfig);
         list.Columns.Add("Activity — select a line for full details", 2400);
         list.RetrieveVirtualItem += (_, e) =>
         {
